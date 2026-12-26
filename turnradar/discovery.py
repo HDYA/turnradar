@@ -79,17 +79,13 @@ def workspace_name(path, sid):
             continue
         key, sep, value = line.partition(":")
         previous = key
-        if sep and key in ("name", "id", "user_named"):
+        if sep and key in ("name", "id"):
             if key in fields:
                 raise ValueError
             fields[key] = value.strip()
     if scalar(fields.get("id", "")) != sid:
         raise ValueError
-    if not fields.get("name") or fields.get("user_named") == "false":
-        return None
-    if fields.get("user_named") != "true":
-        raise ValueError
-    name = scalar(fields["name"])
+    name = scalar(fields.get("name", ""))
     name.encode("utf-8")
     return name or None
 

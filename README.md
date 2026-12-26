@@ -144,16 +144,19 @@ UUID directories, owned `inuse.<PID>.lock` files containing the PID, the
 process owner, executable, live state and start time against lock time. A new
 lock excludes old events on resume. Only live candidates' `workspace.yaml`
 metadata is consulted. The parser handles the CLI's plain and quoted scalar
-forms, not arbitrary YAML. Only `user_named: true` names are shown. Missing
-or incompatible metadata may produce a warning, an unnamed row or no row.
+forms, not arbitrary YAML. TurnRadar displays the workspace `name` whether
+Copilot generated it or you set it with `/rename`. A missing name stays
+unnamed; TurnRadar never substitutes a prompt or summary. Incompatible
+metadata may produce a warning, an unnamed row or no row.
 Linux with `/proc` is tested; macOS uses `ps` with second-resolution start
 times and is unverified. Windows, Node-wrapped CLIs and hidden process metadata
 are not supported. Use local storage, not a network share.
 
 ### Privacy
 
-Choose non-sensitive `/rename` names and tmux labels. They are visible to
-readers of the output. Loopback is **not** per-user authentication: other
+Session names (including generated ones) and tmux labels are visible to
+readers of the output. Use `/rename` to replace sensitive names before
+sharing. Loopback is **not** per-user authentication: other
 users on a shared machine can reach the web port. Prefer the private file or
 terminal there. No transcripts (`events.jsonl`), historical messages, terminal
 contents, or CLI credentials are read for discovery.
