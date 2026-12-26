@@ -177,6 +177,13 @@ class Fixture(unittest.TestCase):
                 self.assertIsNone(snapshot.sessions[0].name)
                 self.assertNotIn(PRIVATE.encode(), snapshot.encode())
 
+    def test_carriage_return_terminates_name_before_summary(self):
+        workspace = self.lock()
+        workspace.write_text(f"id: {SID}\r\nname: Review\rsummary: {PRIVATE}\nuser_named: true\n")
+        snapshot = self.collector.collect()
+        self.assertEqual(snapshot.sessions[0].name, "Review")
+        self.assertNotIn(PRIVATE.encode(), snapshot.encode())
+
     def test_shared_pid_unambiguous_ids_priority_and_restart(self):
         self.lock(OTHER)
         self.lock()

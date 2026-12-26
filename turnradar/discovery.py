@@ -74,7 +74,7 @@ def workspace_name(path, sid):
     fields = {}
     previous = None
     # Unicode separators inside a scalar must not introduce metadata keys.
-    for line in raw.split("\n"):
+    for line in re.split(r"\r\n?|\n", raw):
         if line.startswith(" ") and previous == "name":
             fields["name"] += " " + line.strip()
             continue
