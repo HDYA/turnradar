@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -75,7 +75,7 @@ class OutputTests(unittest.TestCase):
                     self.assertEqual(writer.call_args.args[1], SNAP.encode())
                 self.assertEqual(web.called, "--web" in flags)
                 if web.called:
-                    web.return_value.publish.assert_called_once_with(SNAP, SNAP.encode())
+                    web.return_value.publish.assert_called_once_with(SNAP, SNAP.encode(), [])
                 self.assertEqual(NAME in stdout.getvalue(), "--tui" in flags)
                 if "--tui" in flags:
                     self.assertIn("Waiting for permission", stdout.getvalue())
@@ -109,9 +109,31 @@ class OutputTests(unittest.TestCase):
                 with self.assertRaises(HTTPError):
                     urlopen(Request(web.url + "sessions.json", method="POST"), timeout=2)
                 empty = Snapshot(SNAP.updated_at, ())
-                web.publish(empty, empty.encode())
+                web.publish(empty, empty.encode(), [t["metadata"]])
                 with urlopen(web.url + "view.json", timeout=2) as response:
-                    self.assertEqual(json.load(response)["rows"], [])
+                    view = json.load(response)
+                    self.assertEqual(view["rows"], [])
+                    self.assertEqual(view["notices"], [t["metadata"]])
+                with urlopen(web.url + "sessions.json", timeout=2) as response:
+                    self.assertEqual(response.read(), empty.encode())
+
+    def test_tui_preserves_diagnostics_across_refresh_and_exit(self):
+        def unavailable(root, warn, uncertain):
+            warn("metadata")
+            return []
+
+        t = catalog("zh-CN")
+        console = io.StringIO()
+        console.isatty = lambda: True
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, COPILOT_HOME=d), \
+                redirect_stdout(console), redirect_stderr(console):
+            stop = Event()
+            stop.wait = lambda _: stop.set()
+            with patch("turnradar.monitor.discover", unavailable):
+                self.assertEqual(run(parse(["--tui"]), t, stop), 0)
+            self.assertIn(t["metadata"], console.getvalue().split("\033[2J")[-1])
+            self.assertEqual(run(parse(["--tui", "--json-file", d]), t, Event()), 1)
+            self.assertIn(t["file_error"], console.getvalue().split("\033[?1049l")[-1])
 
     def test_cli_help_and_failure_diagnostics(self):
         def cli(*args):

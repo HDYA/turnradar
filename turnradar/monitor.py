@@ -59,12 +59,22 @@ ORDER = ("start", "prompt", "permission", "input", "progress", "answer",
 ATTENTION = {"waiting_permission", "waiting_input", "error"}
 
 
-def reduce_events(events):
+def reduce_events(events, lock_since=None):
     status, since, pane = "unknown", None, ""
+    blocked = False
     waits = {}
     # Replay in event time, not the order in which asynchronous hooks acquired SQLite.
-    for event in sorted(events, key=lambda e: (e.at, ORDER.index(e.kind), e.ref)):
+    events = sorted(events, key=lambda e: (e.at, ORDER.index(e.kind), e.ref))
+    prompts = {e.at for e in events if e.kind == "prompt"}
+    resumed = (lock_since is not None and any(at > lock_since for at in prompts)
+               and any(e.kind == "start" and e.at == lock_since for e in events))
+    for event in events:
         kind = event.kind
+        # The CLI clock only has millisecond precision. Prefer evidence of the new generation.
+        if kind == "end" and resumed and event.at == lock_since:
+            continue
+        if kind == "stop" and event.at in prompts:
+            continue
         if status == "ended" and kind != "start":
             continue
         if kind == "start" or event.pane:
@@ -74,29 +84,27 @@ def reduce_events(events):
             continue
         if kind in ("start", "end", "prompt", "stop", "error"):
             waits.clear()
+            if kind != "stop":
+                blocked = kind == "error"
             new = {"start": "unknown", "end": "ended", "prompt": "working",
-                   "stop": "error" if status == "error" else "idle", "error": "error"}[kind]
+                   "stop": "error" if blocked else "idle", "error": "error"}[kind]
         elif kind in ("input", "permission"):
             waits[(kind, event.ref)] = "waiting_" + kind
             new = waits[(kind, event.ref)]
         else:
+            # One completion can resolve at most one wait; prefer an exact match.
+            if event.ref and ("input", event.ref) in waits:
+                del waits["input", event.ref]
+            elif event.ref and ("permission", event.ref) in waits:
+                del waits["permission", event.ref]
+            elif kind == "answer":
+                waits.pop(("input", ""), None)
             if waits:
-                # Uncorrelated parallel completions are not evidence of an approval.
-                if event.ref:
-                    waits.pop(("permission", event.ref), None)
-                    waits.pop(("input", event.ref), None)
-                if kind == "answer":
-                    waits.pop(("input", ""), None)
-                if waits:
-                    if status in waits.values():
-                        continue
-                    new = next(reversed(waits.values()))
-                else:
-                    new = "working"
-            elif status not in ("idle", "error"):
-                new = "working"
+                if status in waits.values():
+                    continue
+                new = next(reversed(waits.values()))
             else:
-                continue
+                new = "error" if blocked else "working"
         if new != status:
             status, since = new, None if new == "unknown" else iso(event.at)
     return status, since, pane
@@ -108,6 +116,7 @@ class Collector:
         self.warn = warn
         self.db = None
         self.cleanup_at = 0
+        self.absent_since = {}
 
     def close(self):
         if self.db:
@@ -128,23 +137,38 @@ class Collector:
             events.append(event)
         return events
 
-    def _events(self, live, now):
+    def _prune(self, db, live, uncertain, now):
+        cutoff = now - 3600_000
+        current = {s.sid: s.since for s in live}
+        oldest = db.execute("SELECT sid, min(at) FROM events "
+                            "WHERE typeof(at)='integer' GROUP BY sid").fetchall()
+        absent = {}
+        for sid, first in oldest:
+            if sid in uncertain:
+                continue
+            if sid not in current:
+                # A quiet session may have been waiting for hours before the first missed scan.
+                absent[sid] = self.absent_since.get(sid, now)
+                if absent[sid] > cutoff:
+                    continue
+            before = min(current.get(sid, cutoff), cutoff)
+            if first < before:
+                db.execute("DELETE FROM events WHERE sid=? AND at<?", (sid, before))
+        self.absent_since = absent
+
+    def _events(self, live, now, uncertain):
         if not (self.root / "turnradar").exists():
             return {}
+        for session in live:
+            self.absent_since.pop(session.sid, None)
+        for sid in uncertain:
+            self.absent_since.pop(sid, None)
         try:
             if not self.db:
                 self.db = connect(self.root, monitor=True)
             with self.db as db:
                 if now >= self.cleanup_at:
-                    # Keep a grace period for hooks racing lock creation or a scan.
-                    cutoff = now - 3600_000
-                    current = {s.sid: s.since for s in live}
-                    oldest = db.execute("SELECT sid, min(at) FROM events "
-                                        "WHERE typeof(at)='integer' GROUP BY sid").fetchall()
-                    for sid, first in oldest:
-                        before = min(current.get(sid, cutoff), cutoff)
-                        if first < before:
-                            db.execute("DELETE FROM events WHERE sid=? AND at<?", (sid, before))
+                    self._prune(db, live, uncertain, now)
                     self.cleanup_at = now + 600_000
                 if not db.in_transaction:
                     db.execute("BEGIN")
@@ -160,13 +184,14 @@ class Collector:
             return {}
 
     def collect(self):
-        live = discover(self.root, self.warn)
+        uncertain = set()
+        live = discover(self.root, self.warn, uncertain)
         now = time.time_ns() // 1_000_000
-        events = self._events(live, now)
+        events = self._events(live, now, uncertain)
         sessions = []
         panes = {}
         for candidate in live:
-            status, since, pane = reduce_events(events.get(candidate.sid, ()))
+            status, since, pane = reduce_events(events.get(candidate.sid, ()), candidate.since)
             if status == "ended":
                 continue
             if pane and pane not in panes:

@@ -56,14 +56,17 @@ def run(args, t, stop):
         report("unsupported")
         return 1
     warned = set()
+    notices = set()
 
     def warn(key):
+        notices.add(key)
         if key not in warned:
             report(key)
             warned.add(key)
 
     collector = Collector(home(), warn)
     web = terminal = None
+    failure = None
     try:
         if args.json_file:
             phase = "file_error"
@@ -81,30 +84,36 @@ def run(args, t, stop):
         first = True
         while not stop.is_set():
             phase = "scan_error"
+            notices.clear()
             snapshot = collector.collect()
+            messages = [t[key] for key in sorted(notices)]
             encoded = snapshot.encode()
             if args.json_file:
                 phase = "file_error"
                 export(dest, encoded)
             if web:
                 phase = "web_error"
-                web.publish(snapshot, encoded)
+                web.publish(snapshot, encoded, messages)
                 if first:
                     print(f"{t['url']}: {web.url}", flush=True)
             if terminal:
                 phase = "tui_error"
-                terminal.show(render(snapshot, t, web.url if web else None, terminal.columns))
+                frame = render(snapshot, t, web.url if web else None, terminal.columns)
+                terminal.show("\n".join([*messages, frame]) if terminal.tty else frame)
             first = False
             stop.wait(1)
     except (OSError, UnicodeError) as error:
-        report(phase, error if isinstance(error, OSError) else None)
-        return 1
+        failure = (phase, error if isinstance(error, OSError) else None)
     finally:
         collector.close()
         if web:
             web.close()
         if terminal:
             terminal.close()
+    if failure:
+        # Report on the restored screen, not on the discarded alternate screen.
+        report(*failure)
+        return 1
     return 0
 
 

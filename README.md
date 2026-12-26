@@ -128,7 +128,10 @@ last refresh. Localization never changes this contract.
 | `sessionEnd`, disappearance of the live lock, or process death | Remove the row |
 
 Hook timestamps, not arrival order, determine transitions. A fresh prompt starts
-a new turn. Version 1.0.129 did not supply a tool-call ID on the permission
+a new turn and takes precedence over a stop in the same millisecond. If a new
+lock, start and end coincide, only a later prompt confirms the resumed turn.
+An answer clears at most one request. Resolving a dialog does not cancel a
+blocking error. Version 1.0.129 did not supply a tool-call ID on the permission
 notification in our smoke check. In that case a parallel tool completion cannot
 prove approval: the wait can stay visible until a new prompt, main stop, failure,
 or exit. Uncorrelated simultaneous requests of the same type cannot be counted
@@ -159,8 +162,10 @@ Only the session ID, event time, normalized transition, optional hashed tool
 reference and optional pane ID enter the SQLite handoff. No raw hook payloads,
 prompts, responses, tool arguments/results, commands or working paths are
 logged or saved. `$COPILOT_HOME/turnradar/` is private (`0700`), the database
-is `0600`. The monitor periodically prunes inactive generations after a one-hour
-grace period. With no monitor running, events accumulate until the next cleanup.
+is `0600`. The monitor prunes old records for absent sessions only after an
+hour of observed absence, not an hour of inactivity. Inaccessible locks do not
+count as evidence of absence. With no monitor running, events accumulate
+until the next cleanup.
 To discard the handoff after disabling hooks and stopping the monitor, remove
 `state.sqlite3` and its SQLite sidecars in that directory. Exports are separate.
 
@@ -177,7 +182,7 @@ a temporary home, uses a loopback server with fixed replies (no cloud inference)
 runs independent CLI processes, and cleans up only its own processes and files.
 It does not approve or answer the test dialogs.
 
-**2026-12-26 · Linux · Python 3.10.12 · GitHub Copilot CLI 1.0.129:** observed
+**Initial version `d111b1a` · 2026-12-26 · Linux · Python 3.10.12 · GitHub Copilot CLI 1.0.129:** observed
 two pre-existing ACP sessions in one PID (`unknown`), a third named session in
 another PID (`working` then `idle`), live `/rename`, monitor restart, crash
 with stale lock and final empty list. A second pair showed `waiting_input`

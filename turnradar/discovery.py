@@ -94,7 +94,12 @@ def workspace_name(path, sid):
     return name or None
 
 
-def discover(root, warn):
+def discover(root, warn, uncertain=None):
+    def unreadable(sid):
+        if uncertain is not None:
+            uncertain.add(sid)
+        warn("metadata")
+
     sessions = root / "session-state"
     try:
         folders = list(sessions.iterdir())
@@ -115,7 +120,7 @@ def discover(root, warn):
                     continue
                 match = re.fullmatch(r"inuse\.([1-9][0-9]{0,9})\.lock", lock.name)
                 if not match:
-                    warn("metadata")
+                    unreadable(folder.name)
                     continue
                 pid = int(match[1])
                 try:
@@ -126,7 +131,7 @@ def discover(root, warn):
                         continue
                     body, ns = owned_file(lock, 32)
                     if body.strip() != str(pid):
-                        warn("metadata")
+                        unreadable(folder.name)
                         continue
                     # An older incarnation of this PID cannot own the current process.
                     if ns / 1e9 + 0.02 >= start:
@@ -134,7 +139,7 @@ def discover(root, warn):
                 except FileNotFoundError:
                     continue
                 except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
-                    warn("metadata")
+                    unreadable(folder.name)
             if latest is None:
                 continue
             try:
@@ -146,7 +151,7 @@ def discover(root, warn):
         except FileNotFoundError:
             continue
         except OSError:
-            warn("metadata")
+            unreadable(folder.name)
     return live
 
 

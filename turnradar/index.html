@@ -13,7 +13,8 @@
   svg { width:36px; height:36px; color:var(--mint); }
   #signal { color:var(--muted); font-size:.9rem; }
   #signal.live { color:var(--mint); }
-  #signal.disconnected { color:#ffd18c; }
+  #signal.disconnected, #notices { color:#ffd18c; }
+  #notices { white-space:pre-line; }
   .summary { margin:40px 0 20px; gap:32px; color:var(--muted); }
   strong { font-size:2.1rem; font-weight:550; color:#eaf1ff; padding-right:8px; }
   #attention { color:#ffca80; }
@@ -52,6 +53,7 @@
     <div><strong id="attention">—</strong><span id="attentionLabel"></span></div>
     <div><strong id="total">—</strong><span id="sessionsLabel"></span></div>
   </div>
+  <p id="notices" role="status" hidden></p>
   <section>
     <div id="head" class="row"></div>
     <div id="list"></div>
@@ -91,8 +93,9 @@
     el("total").textContent = nodes.length;
     el("attention").textContent = view.attention;
     el("updated").textContent = t.updated + " " + view.updated;
-    el("empty").hidden = nodes.length !== 0;
     el("hint").hidden = !view.rows.some(row => row.status === "unknown");
+    el("notices").textContent = view.notices.join("\n");
+    el("notices").hidden = !view.notices.length;
   }
   let last, changed;
   async function poll() {
@@ -108,6 +111,7 @@
         changed = performance.now();
       }
       if (performance.now() - changed > 4500) throw Error();
+      el("empty").hidden = view.rows.length !== 0 || view.notices.length !== 0;
       signal("live");
     } catch {
       el("empty").hidden = true;

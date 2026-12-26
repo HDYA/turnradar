@@ -78,6 +78,29 @@ class TransitionTests(unittest.TestCase):
         done = event("postToolUse", 10, toolCallId="A")
         self.assertEqual(reduce_events([done, wait])[0], "working")
 
+    def test_answer_consumes_only_one_matching_question(self):
+        named = event("notification", 1, notification_type="elicitation_dialog", toolCallId="A")
+        anonymous = event("notification", 2, notification_type="elicitation_dialog")
+        done = event("postToolUse", 3, toolName="ask_user", toolCallId="A")
+        self.assertEqual(reduce_events([done, anonymous, named])[0], "waiting_input")
+        other = event("postToolUse", 4, toolName="ask_user", toolCallId="B")
+        self.assertEqual(reduce_events([named, anonymous, done, other])[0], "working")
+
+    def test_blocking_error_survives_dialog_and_turn_end(self):
+        events = [event("errorOccurred", recoverable=False),
+                  event("notification", 2, notification_type="elicitation_dialog"),
+                  event("postToolUse", 3, toolName="ask_user"), event("agentStop", 4)]
+        self.assertEqual(reduce_events(events[:3])[0], "error")
+        self.assertEqual(reduce_events(events)[0], "error")
+        self.assertEqual(reduce_events(events + [event("userPromptSubmitted", 5)])[0], "working")
+
+    def test_new_main_activity_after_stop(self):
+        stop = event("agentStop", 10)
+        for activity in (event("postToolUse", 11, toolName="read"), event("userPromptSubmitted", 10)):
+            with self.subTest(activity=activity.kind):
+                self.assertEqual(reduce_events([activity, stop])[:2], ("working", iso(activity.at)))
+        self.assertEqual(reduce_events([event("postToolUse", 9), stop])[0], "idle")
+
 
 class Fixture(unittest.TestCase):
     def setUp(self):
@@ -159,6 +182,44 @@ class Fixture(unittest.TestCase):
         with patch("subprocess.run", side_effect=FileNotFoundError):
             self.assertIsNone(location("%17"))
             self.assertNotIn("tmux", self.collector.collect().data()["sessions"][0])
+
+    def test_resume_at_same_millisecond_as_old_end(self):
+        self.lock()
+        record(self.root, event("sessionStart"))
+        record(self.root, event("sessionEnd"))
+        self.assertFalse(self.collector.collect().sessions)
+        record(self.root, event("userPromptSubmitted", 1))
+        record(self.root, event("notification", 2, notification_type="permission_prompt"))
+        self.assertEqual([s.status for s in self.collector.collect().sessions], ["waiting_permission"])
+        record(self.root, event("sessionEnd", 3))
+        self.assertFalse(self.collector.collect().sessions)
+
+    def test_missing_one_scan_does_not_expire_a_long_wait(self):
+        self.lock()
+        record(self.root, event("notification", notification_type="permission_prompt", toolCallId="A"))
+        record(self.root, event("postToolUse", 3600_000, toolCallId="B"))
+        with patch("turnradar.monitor.time.time_ns") as clock:
+            clock.return_value = (START + 3700_000) * 10**6
+            self.process.return_value = None
+            self.assertFalse(self.collector.collect().sessions)
+            self.process.return_value = START / 1000 - 1
+            self.assertEqual(self.collector.collect().sessions[0].status, "waiting_permission")
+            self.process.return_value = None
+            clock.return_value += 700_000 * 10**6
+            self.collector.collect()
+            self.process.side_effect = PermissionError
+            clock.return_value += 3700_000 * 10**6
+            self.collector.collect()
+            self.process.side_effect = None
+            self.process.return_value = START / 1000 - 1
+            self.assertEqual(self.collector.collect().sessions[0].status, "waiting_permission")
+            self.process.return_value = None
+            clock.return_value += 700_000 * 10**6
+            self.collector.collect()
+            clock.return_value += 3700_000 * 10**6
+            self.collector.collect()
+            with closing(connect(self.root)) as db:
+                self.assertIsNone(db.execute("SELECT 1 FROM events").fetchone())
 
     def test_concurrent_hooks_keep_only_normalized_data(self):
         self.lock()
