@@ -73,23 +73,20 @@ def workspace_name(path, sid):
     raw, _ = owned_file(path, 256 * 1024)
     fields = {}
     previous = None
-    for line in raw.splitlines():
+    # Unicode separators inside a scalar must not introduce metadata keys.
+    for line in re.split(r"\r\n?|\n", raw):
         if line.startswith(" ") and previous == "name":
             fields["name"] += " " + line.strip()
             continue
         key, sep, value = line.partition(":")
         previous = key
-        if sep and key in ("name", "id", "user_named"):
+        if sep and key in ("name", "id"):
             if key in fields:
                 raise ValueError
             fields[key] = value.strip()
     if scalar(fields.get("id", "")) != sid:
         raise ValueError
-    if not fields.get("name") or fields.get("user_named") == "false":
-        return None
-    if fields.get("user_named") != "true":
-        raise ValueError
-    name = scalar(fields["name"])
+    name = scalar(fields.get("name", ""))
     name.encode("utf-8")
     return name or None
 
