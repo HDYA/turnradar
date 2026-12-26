@@ -13,15 +13,17 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from turnradar.cli import parse, run
+from turnradar.discovery import Location
 from turnradar.display import catalog, render, width
 from turnradar.monitor import Session, Snapshot, export
 from turnradar.web import Web
 
 
 NAME = "运行测试 <img src=x onerror=alert(1)>"
+CWD = "/example/private-worktree"
 SNAP = Snapshot("2026-12-01T10:04:30.000Z", (
     Session("aa790327-85f2-452c-bf42-0d4cb59a05b1", NAME, "waiting_permission",
-            "2026-12-01T10:02:15.000Z"),
+            "2026-12-01T10:02:15.000Z", cwd=CWD),
 ))
 
 
@@ -77,6 +79,7 @@ class OutputTests(unittest.TestCase):
                 if web.called:
                     web.return_value.publish.assert_called_once_with(SNAP, SNAP.encode(), [])
                 self.assertEqual(NAME in stdout.getvalue(), "--tui" in flags)
+                self.assertNotIn(CWD, stdout.getvalue())
                 if "--tui" in flags:
                     self.assertIn("Waiting for permission", stdout.getvalue())
                     self.assertIn("aa790327", stdout.getvalue())
@@ -94,13 +97,19 @@ class OutputTests(unittest.TestCase):
                     html = response.read().decode()
                     self.assertIn(f'lang="{lang}"', html)
                     self.assertNotIn(NAME, html)
+                    self.assertNotIn(CWD, html)
                     self.assertIn(t["disconnected"], html)
                 with urlopen(web.url + "sessions.json", timeout=2) as response:
-                    self.assertEqual(response.read(), SNAP.encode())
+                    encoded = response.read()
+                    self.assertEqual(encoded, SNAP.encode())
+                    self.assertNotIn("cwd", json.loads(encoded)["sessions"][0])
+                    self.assertNotIn(CWD.encode(), encoded)
                     self.assertEqual(response.headers["Cache-Control"], "no-store")
                 with urlopen(web.url + "view.json", timeout=2) as response:
                     view = json.load(response)
                 row, = view["rows"]
+                self.assertNotIn("cwd", row)
+                self.assertNotIn(CWD, json.dumps(view))
                 self.assertEqual((row["id"], row["name"], row["status"]),
                                  (SNAP.sessions[0].id, NAME, "waiting_permission"))
                 self.assertEqual((row["duration"], row["label"]), (elapsed, label))
@@ -167,12 +176,91 @@ class OutputTests(unittest.TestCase):
         for s in sessions:
             self.assertIn(s.id[:8], text)
 
+    def test_terminal_prioritizes_names_then_directory_suffix_over_pane(self):
+        name = "运行测试 Alpha"
+        cwd = "/example/" + "目录/" * 12 + "项目"
+        row = Session(SNAP.sessions[0].id, name, "waiting_permission",
+                      SNAP.sessions[0].status_since, Location("dev", "build", "%2"), cwd=cwd)
+        snap = Snapshot(SNAP.updated_at, (row,))
+        for lang, title, elapsed in (("en", "Working dir", "2m"), ("zh-CN", "工作目录", "2分")):
+            t = catalog(lang)
+            with self.subTest(lang=lang):
+                wide = render(snap, t, columns=180)
+                self.assertIn(title, wide)
+                self.assertIn(cwd, wide)
+                self.assertIn("dev:build %2", wide)
+                medium = render(snap, t, columns=72)
+                for value in (row.id[:8], t[row.status], elapsed, name, "…", "/项目"):
+                    self.assertIn(value, medium)
+                self.assertNotIn("/example", medium)
+                self.assertNotIn("dev:build", medium)
+                narrow = render(snap, t, columns=54 if lang == "en" else 40)
+                self.assertIn(name, narrow)
+                self.assertNotIn("项目", narrow)
+                for columns in (1, 11, 24, 40, 54, 72, 80, 180):
+                    text = render(snap, t, columns=columns)
+                    self.assertTrue(all(width(line) <= columns for line in text.splitlines()))
+
+    def test_narrow_wait_labels_remain_distinct(self):
+        sessions = tuple(Session(f"{i:08x}" + SNAP.sessions[0].id[8:], "Demo Name", status,
+                                 "2026-12-01T09:04:30.000Z")
+                         for i, status in enumerate(("waiting_permission", "waiting_input")))
+        snap = Snapshot(SNAP.updated_at, sessions)
+        for lang, columns, labels in (("en", 34, ("Permit", "Input")),
+                                      ("zh-CN", 28, ("待授权", "待回答"))):
+            with self.subTest(lang=lang):
+                t = catalog(lang)
+                narrow = render(snap, t, columns=columns).splitlines()[2:]
+                wide = render(snap, t, columns=98).splitlines()[2:]
+                for i, session in enumerate(sessions):
+                    self.assertIn(labels[i], narrow[i])
+                    self.assertLessEqual(width(narrow[i]), columns)
+                    self.assertIn(t[session.status], wide[i])
+
+    def test_twenty_columns_preserve_distinct_ids_and_the_web_address(self):
+        sessions = tuple(Session(prefix + SNAP.sessions[0].id[10:], "Demo Name",
+                                 "waiting_permission", SNAP.sessions[0].status_since, cwd=CWD)
+                         for prefix in ("aa790327-8", "aa790327-b"))
+        snap = Snapshot(SNAP.updated_at, sessions)
+        url = "http://127.0.0.1:43123/"
+        for lang in ("en", "zh-CN"):
+            with self.subTest(lang=lang):
+                lines = render(snap, catalog(lang), url, columns=20).splitlines()
+                self.assertTrue(all(width(line) <= 20 for line in lines))
+                for session, line in zip(sessions, lines[-2:]):
+                    self.assertIn(session.id[:10], line)
+                self.assertEqual("".join(lines[1:-3]), url)
+
+    def test_interactive_table_keeps_both_names_and_path_tail_at_98_columns(self):
+        first = Session(SNAP.sessions[0].id, "运行测试" * 4 + "项目", "waiting_permission",
+                        SNAP.sessions[0].status_since, Location("dev", "build" * 10, "%2"),
+                        cwd="/" + "a" * 30 + "/target")
+        second = Session("aa790327-b5f2-452c-bf42-0d4cb59a05b1", "review" * 6 + "B",
+                         "working", None)
+        snap = Snapshot(SNAP.updated_at, (first, second))
+        for lang in ("en", "zh-CN"):
+            stop = Event()
+            stop.wait = lambda _: stop.set()
+            with self.subTest(lang=lang), patch("turnradar.cli.Collector.collect", return_value=snap), \
+                    patch("turnradar.cli.Terminal") as terminal:
+                terminal.return_value.tty = True
+                terminal.return_value.columns = 98
+                self.assertEqual(run(parse(["--tui"]), catalog(lang), stop), 0)
+                lines = terminal.return_value.show.call_args.args[0].splitlines()
+                self.assertTrue(all(width(line) <= 98 for line in lines))
+                self.assertIn(first.name, lines[2])
+                self.assertTrue(lines[2].endswith("/target"))
+                self.assertIn(second.name, lines[3])
+                self.assertTrue(lines[3].endswith("—"))
+
     def test_terminal_escapes_controls_without_altering_snapshot(self):
-        row = Session(SNAP.sessions[0].id, "测试\033[2J\nX", "unknown", None)
+        row = Session(SNAP.sessions[0].id, "测试\033[2J\nX", "unknown", None,
+                      cwd="/example/\033[2J\n\u202e项目")
         snapshot = Snapshot(SNAP.updated_at, (row,))
         text = render(snapshot, catalog("zh-CN"))
         self.assertNotIn("\033", text)
         self.assertIn("测试", text)
+        self.assertIn("/example/ [2J  项目", text)
         self.assertEqual(json.loads(snapshot.encode())["sessions"][0]["name"], row.name)
 
     def test_export_cannot_replace_cli_state(self):

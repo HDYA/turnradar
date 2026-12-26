@@ -1,4 +1,4 @@
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 import json
 import os
@@ -23,11 +23,13 @@ class Session:
     status: str
     status_since: str | None
     tmux: Location | None = None
+    cwd: str | None = field(default=None, repr=False)
 
     def data(self):
-        row = asdict(self)
-        if self.tmux is None:
-            del row["tmux"]
+        row = {"id": self.id, "name": self.name, "status": self.status,
+               "status_since": self.status_since}
+        if self.tmux is not None:
+            row["tmux"] = asdict(self.tmux)
         return row
 
 
@@ -196,6 +198,7 @@ class Collector:
                 continue
             if pane and pane not in panes:
                 panes[pane] = location(pane)
-            sessions.append(Session(candidate.sid, candidate.name, status, since, panes.get(pane)))
+            sessions.append(Session(candidate.sid, candidate.name, status, since, panes.get(pane),
+                                    cwd=candidate.cwd))
         sessions.sort(key=lambda s: (s.status not in ATTENTION, s.id))
         return Snapshot(iso(now), tuple(sessions))

@@ -74,9 +74,13 @@ snapshot approximately once a second. **Ctrl+C** quits the monitor alone.
   Reopen by name on each read. The last snapshot remains on exit; check
   `updated_at` before treating it as current.
 - **Terminal:** requests for attention and blocking errors come first. Short
-  IDs grow past eight characters on collisions. On narrow displays the pane
-  column can be omitted and long names shortened. `#<short ID>` means unnamed;
-  `—` means unavailable. On a TTY the display refreshes in place.
+  IDs grow past eight characters on collisions. An interactive terminal also
+  shows **Working dir** (`工作目录`), the `cwd` recorded in each live session's
+  `workspace.yaml`, not the process's current directory. Narrow tables drop
+  the pane first, preserve session names ahead of paths, and show the end of
+  a path when only part fits. `#<short ID>` means unnamed; `—` means
+  unavailable. Working directories are omitted from redirected output, JSON
+  and the web view. On a TTY the display refreshes in place.
 - **Web:** open the printed `http://127.0.0.1:PORT/` on the same host. There
   are no remote assets or write endpoints. `/sessions.json` serves the same
   v1 bytes as the file, even if file export is off. The page keeps the last

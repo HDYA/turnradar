@@ -125,7 +125,7 @@ class Fixture(unittest.TestCase):
         return workspace
 
     def test_only_verified_locks_read_workspace_and_no_transcripts(self):
-        self.lock()
+        workspace = self.lock()
         other = self.lock(OTHER, pid=315, at=START - 9000)
         (other.parent / "inuse.316.lock").write_text("316")
         self.process.side_effect = lambda pid: None if pid == 316 else START / 1000 - 1
@@ -133,10 +133,34 @@ class Fixture(unittest.TestCase):
         with patch("turnradar.discovery.owned_file", wraps=owned_file) as read:
             live = discover(self.root, self.warnings.append)
         self.assertEqual([s.sid for s in live], [SID])
-        self.assertNotIn(other, [call.args[0] for call in read.call_args_list])
+        reads = [call.args[0] for call in read.call_args_list]
+        self.assertEqual(reads.count(workspace), 1)
+        self.assertNotIn(other, reads)
         self.assertFalse(self.warnings)
         self.process.side_effect = lambda pid: None
         self.assertEqual(self.collector.collect().data()["sessions"], [])
+
+    def test_working_directories_follow_workspace_ids_not_shared_pid_or_name(self):
+        first = self.lock()
+        second = self.lock(OTHER)
+        first.write_text(f'id: {SID}\ncwd: "/example/中文 项目"\nuser_named: false\n')
+        second.write_text(f"id: {OTHER}\ncwd: /example/other\n")
+        snapshot = self.collector.collect()
+        self.assertEqual({s.id: s.cwd for s in snapshot.sessions},
+                         {SID: "/example/中文 项目", OTHER: "/example/other"})
+        self.assertNotIn(b"/example", snapshot.encode())
+        first.write_text(f"id: {OTHER}\ncwd: /example/wrong\n")
+        self.assertNotIn("/example/wrong", render(self.collector.collect(), catalog("en")))
+
+    def test_invalid_optional_directory_keeps_the_name(self):
+        workspace = self.lock()
+        original = workspace.read_text()
+        for field in ("", "cwd: |", 'cwd: "/bad\\ud800"', "cwd: /one\ncwd: /two",
+                      "summary: note\u2028cwd: /example/not-a-field"):
+            with self.subTest(field=field):
+                workspace.write_text(original + field)
+                session, = self.collector.collect().sessions
+                self.assertEqual((session.name, session.cwd), ("测试: Alpha", None))
 
     def test_names_and_unknown_without_hooks(self):
         workspace = self.lock(name="'it''s here'")

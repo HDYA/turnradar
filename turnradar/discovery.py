@@ -1,6 +1,6 @@
 """Version-sensitive Copilot CLI metadata lives here, not in the reducer."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
@@ -18,6 +18,7 @@ class Live:
     sid: str
     since: int
     name: str | None
+    cwd: str | None = field(default=None, repr=False)
 
 
 def process_start(pid):
@@ -69,7 +70,7 @@ def scalar(value):
     return value
 
 
-def workspace_name(path, sid):
+def workspace_fields(path, sid):
     raw, _ = owned_file(path, 256 * 1024)
     fields = {}
     previous = None
@@ -80,12 +81,27 @@ def workspace_name(path, sid):
             continue
         key, sep, value = line.partition(":")
         previous = key
-        if sep and key in ("name", "id"):
+        if sep and key == "cwd":
+            fields[key] = value.strip() if key not in fields else ""
+        elif sep and key in ("name", "id"):
             if key in fields:
                 raise ValueError
             fields[key] = value.strip()
     if scalar(fields.get("id", "")) != sid:
         raise ValueError
+    return fields
+
+
+def workspace_cwd(fields):
+    try:
+        cwd = scalar(fields.get("cwd", ""))
+        cwd.encode("utf-8")
+        return cwd if cwd.startswith("/") else None
+    except ValueError:
+        return None
+
+
+def workspace_name(fields):
     name = scalar(fields.get("name", ""))
     name.encode("utf-8")
     return name or None
@@ -139,12 +155,14 @@ def discover(root, warn, uncertain=None):
                     unreadable(folder.name)
             if latest is None:
                 continue
+            name = cwd = None
             try:
-                name = workspace_name(folder / "workspace.yaml", folder.name)
+                fields = workspace_fields(folder / "workspace.yaml", folder.name)
+                cwd = workspace_cwd(fields)
+                name = workspace_name(fields)
             except (OSError, ValueError):
                 warn("metadata")
-                name = None
-            live.append(Live(folder.name, latest // 1_000_000, name))
+            live.append(Live(folder.name, latest // 1_000_000, name, cwd))
         except FileNotFoundError:
             continue
         except OSError:

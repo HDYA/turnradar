@@ -30,12 +30,16 @@ EN = {
     "id": "Short ID",
     "status": "Status",
     "duration": "Time in state",
+    "time": "Time",
+    "cwd": "Working dir",
+    "dir": "Dir",
     "pane": "Pane",
     "unknown": "Unknown",
     "idle": "Idle",
     "working": "Working",
     "waiting_input": "Waiting for input",
     "waiting_permission": "Waiting for permission",
+    "short_status": {"waiting_input": "Input", "waiting_permission": "Permit"},
     "error": "Error",
     "empty": "No live sessions",
     "live": "Live",
@@ -68,9 +72,11 @@ ZH = {
     "url": "本地网页",
     "hint": "未知：尚无可靠的活动证据。启用钩子可观察新回合。",
     "exit": "按 Ctrl+C 退出",
-    "name": "会话", "id": "短 ID", "status": "状态", "duration": "持续时间", "pane": "窗格",
+    "name": "会话", "id": "短 ID", "status": "状态", "duration": "持续时间",
+    "time": "时长", "cwd": "工作目录", "dir": "目录", "pane": "窗格",
     "unknown": "未知", "idle": "空闲", "working": "工作中",
     "waiting_input": "等待回答", "waiting_permission": "等待授权", "error": "错误",
+    "short_status": {"waiting_input": "待回答", "waiting_permission": "待授权"},
     "empty": "没有在线会话", "live": "实时更新", "connecting": "正在连接…",
     "disconnected": "更新中断，正在重试。上次数据可能已过期。",
     "updated": "更新于", "attention": "需要关注", "sessions": "在线会话",
@@ -135,43 +141,92 @@ def width(value):
                2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in value)
 
 
-def clip(value, limit):
+def clip(value, limit, *, suffix=False):
+    if limit <= 0:
+        return ""
     if width(value) <= limit:
         return value
     used = 0
-    for i, c in enumerate(value):
+    for i, c in enumerate(reversed(value) if suffix else value):
         used += width(c)
         if used >= limit:
+            if suffix:
+                start = len(value) - i
+                while start < len(value) and unicodedata.combining(value[start]):
+                    start += 1
+                return "…" + value[start:]
             return value[:i] + "…"
     return value
 
 
-def render(snapshot, t, url=None, columns=None):
+def table_widths(table, columns, t):
+    sizes = {key: max(width(row[key]) for row in table) for key in table[0]}
+
+    def overflow():
+        return sum(sizes.values()) + 2 * (len(sizes) - 1) - columns
+
+    if columns is None or overflow() <= 0:
+        return sizes
+
+    del sizes["pane"]
+    if overflow() > 0:
+        table[0]["duration"] = t["time"]
+        sizes["duration"] = max(width(row["duration"]) for row in table)
+    if "cwd" in sizes and overflow() > 0:
+        sizes["cwd"] -= overflow()
+        if sizes["cwd"] < width(t["dir"]):
+            del sizes["cwd"]
+        elif sizes["cwd"] < width(t["cwd"]):
+            table[0]["cwd"] = t["dir"]
+
+    # Avoid clipping both wait labels to the same prefix.
+    name_width = sizes["name"]
+    sizes["name"] = min(name_width, 8)
+    if overflow() > 0:
+        limit = max(6, sizes["status"] - overflow())
+        for row in table[1:]:
+            if width(row["status"]) > limit:
+                row["status"] = t["short_status"].get(row["state"], row["status"])
+        sizes["status"] = min(limit, max(width(row["status"]) for row in table))
+    sizes["name"] = min(name_width, 4)
+    for key in ("duration", "name", "status"):
+        if overflow() > 0:
+            del sizes[key]
+    if "name" in sizes:
+        sizes["name"] = min(name_width, sizes["name"] - overflow())
+    sizes["id"] = min(sizes["id"], columns)
+    return sizes
+
+
+def render(snapshot, t, url=None, columns=None, *, show_cwd=True):
     lines = [f"TurnRadar  ·  {t['updated']} {snapshot.updated_at}  ·  {t['exit']}"]
     if url:
-        lines.append(url)
-    table = [(t["id"], t["status"], t["duration"], t["name"], t["pane"])]
-    for row in rows(snapshot, t):
-        table.append((row["short"], row["label"], row["duration"],
-                      plain(row["name"]), plain(row["pane"])))
+        # The loopback URL is ASCII. Wrap rather than elide the port.
+        chunk = columns or len(url)
+        lines.extend(url[i:i + chunk] for i in range(0, len(url), chunk))
     if not snapshot.sessions:
         lines.append(t["empty"])
     else:
-        widths = [max(map(width, column)) for column in zip(*table)]
-        if columns:
-            # Keep identity, status and duration intact; drop the optional pane before the name.
-            available = columns - sum(widths[:3]) - 6
-            if available < widths[4] + 2 + min(12, widths[3]):
-                widths.pop()
-            else:
-                available -= widths[4] + 2
-            widths[3] = min(widths[3], max(1, available))
+        headings = {key: t[key] for key in ("id", "status", "duration", "name", "cwd", "pane")}
+        if not show_cwd:
+            del headings["cwd"]
+        table = [headings]
+        for session, row in zip(snapshot.sessions, rows(snapshot, t)):
+            table.append({"id": row["short"], "state": row["status"], "status": row["label"],
+                          "duration": row["duration"],
+                          "name": plain(row["name"]), "pane": plain(row["pane"]),
+                          "cwd": plain(session.cwd or "—") if show_cwd else ""})
+        widths = table_widths(table, columns, t)
         for row in table:
-            cells = [clip(c, size) for c, size in zip(row, widths)]
-            lines.append("  ".join(c + " " * (size - width(c))
-                                   for size, c in zip(widths, cells)).rstrip())
+            cells = []
+            for key, size in widths.items():
+                cell = clip(row[key], size, suffix=key == "cwd" and row is not headings)
+                cells.append(cell + " " * (size - width(cell)))
+            lines.append("  ".join(cells).rstrip())
         if any(s.status == "unknown" for s in snapshot.sessions):
             lines.append(t["hint"])
+    if columns is not None:
+        lines = [clip(line, columns) for line in lines]
     return "\n".join(lines)
 
 
