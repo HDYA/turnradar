@@ -168,7 +168,7 @@ class Fixture(unittest.TestCase):
         self.assertEqual((session.name, session.status, session.status_since), ("it's here", "unknown", None))
         workspace.write_text(f'id: {SID}\nname: "新名字"\nuser_named: true\n')
         self.assertEqual(self.collector.collect().sessions[0].name, "新名字")
-        workspace.write_text(f"id: {SID}\nname: {PRIVATE}\nuser_named: false\n")
+        workspace.write_text(f"id: {SID}\nsummary: {PRIVATE}\nuser_named: false\n")
         snapshot = self.collector.collect()
         self.assertIsNone(snapshot.sessions[0].name)
         self.assertNotIn(PRIVATE.encode(), snapshot.encode())
@@ -176,6 +176,37 @@ class Fixture(unittest.TestCase):
         workspace.write_text(f"id: {OTHER}\nname: {PRIVATE}\nuser_named: true\n")
         self.assertIsNone(self.collector.collect().sessions[0].name)
         self.assertIn("metadata", self.warnings)
+
+    def test_generated_name_is_visible_until_renamed(self):
+        workspace = self.lock()
+        for flag in ("user_named: false\n", ""):
+            with self.subTest(flag=flag):
+                workspace.write_text(
+                    f"id: {SID}\nname: 'Review: 构建'\n{flag}summary: {PRIVATE}\n")
+                snapshot = self.collector.collect()
+                self.assertEqual(json.loads(snapshot.encode())["sessions"][0]["name"], "Review: 构建")
+                self.assertIn("Review: 构建", render(snapshot, catalog("zh-CN")))
+                self.assertNotIn(PRIVATE.encode(), snapshot.encode())
+        workspace.write_text(f"id: {SID}\nname: My review\nuser_named: true\n")
+        self.assertEqual(self.collector.collect().sessions[0].name, "My review")
+
+    def test_unicode_separators_in_summary_do_not_create_a_name(self):
+        workspace = self.lock()
+        for separator in ("\u2028", "\u2029", "\u0085"):
+            with self.subTest(separator=repr(separator)):
+                workspace.write_text(
+                    f'id: {SID}\r\nuser_named: false\r\n'
+                    f'summary: "a{separator}name: {PRIVATE}{separator}b"\r\n')
+                snapshot = self.collector.collect()
+                self.assertIsNone(snapshot.sessions[0].name)
+                self.assertNotIn(PRIVATE.encode(), snapshot.encode())
+
+    def test_carriage_return_terminates_name_before_summary(self):
+        workspace = self.lock()
+        workspace.write_text(f"id: {SID}\r\nname: Review\rsummary: {PRIVATE}\nuser_named: true\n")
+        snapshot = self.collector.collect()
+        self.assertEqual(snapshot.sessions[0].name, "Review")
+        self.assertNotIn(PRIVATE.encode(), snapshot.encode())
 
     def test_shared_pid_unambiguous_ids_priority_and_restart(self):
         self.lock(OTHER)
