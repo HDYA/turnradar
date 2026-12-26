@@ -166,6 +166,17 @@ class Fixture(unittest.TestCase):
         workspace.write_text(f"id: {SID}\nname: My review\nuser_named: true\n")
         self.assertEqual(self.collector.collect().sessions[0].name, "My review")
 
+    def test_unicode_separators_in_summary_do_not_create_a_name(self):
+        workspace = self.lock()
+        for separator in ("\u2028", "\u2029", "\u0085"):
+            with self.subTest(separator=repr(separator)):
+                workspace.write_text(
+                    f'id: {SID}\r\nuser_named: false\r\n'
+                    f'summary: "a{separator}name: {PRIVATE}{separator}b"\r\n')
+                snapshot = self.collector.collect()
+                self.assertIsNone(snapshot.sessions[0].name)
+                self.assertNotIn(PRIVATE.encode(), snapshot.encode())
+
     def test_shared_pid_unambiguous_ids_priority_and_restart(self):
         self.lock(OTHER)
         self.lock()
