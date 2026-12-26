@@ -74,7 +74,7 @@ def workspace_fields(path, sid):
     raw, _ = owned_file(path, 256 * 1024)
     fields = {}
     previous = None
-    for line in raw.splitlines():
+    for line in raw.split("\n"):
         if line.startswith(" ") and previous == "name":
             fields["name"] += " " + line.strip()
             continue

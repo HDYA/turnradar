@@ -155,7 +155,8 @@ class Fixture(unittest.TestCase):
     def test_invalid_optional_directory_keeps_the_name(self):
         workspace = self.lock()
         original = workspace.read_text()
-        for field in ("", "cwd: |", 'cwd: "/bad\\ud800"', "cwd: /one\ncwd: /two"):
+        for field in ("", "cwd: |", 'cwd: "/bad\\ud800"', "cwd: /one\ncwd: /two",
+                      "summary: note\u2028cwd: /example/not-a-field"):
             with self.subTest(field=field):
                 workspace.write_text(original + field)
                 session, = self.collector.collect().sessions
