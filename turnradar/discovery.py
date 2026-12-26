@@ -1,0 +1,173 @@
+"""Version-sensitive Copilot CLI metadata lives here, not in the reducer."""
+
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import time
+
+from .hook import PANE, SESSION_ID
+
+
+@dataclass(frozen=True)
+class Live:
+    sid: str
+    since: int
+    name: str | None
+
+
+def process_start(pid):
+    """Return epoch seconds for an owned live CLI; never rely on kill(pid, 0) alone."""
+    if sys.platform == "darwin":
+        result = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "uid=,state=,lstart=,comm="],
+            env=dict(os.environ, LC_ALL="C"), capture_output=True, text=True, timeout=1)
+        if not result.stdout.strip():
+            return None
+        uid, state, *parts = result.stdout.strip().split(None, 7)
+        if int(uid) != os.getuid() or state.startswith("Z"):
+            return None
+        if len(parts) != 6 or Path(parts[-1]).name != "copilot":
+            raise ValueError
+        return time.mktime(time.strptime(" ".join(parts[:5]), "%a %b %d %H:%M:%S %Y"))
+
+    proc = Path("/proc", str(pid))
+    try:
+        if proc.stat().st_uid != os.getuid():
+            return None
+        fields = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+        if fields[0] in ("Z", "X"):
+            return None
+        if Path(os.readlink(proc / "exe")).name.removesuffix(" (deleted)") != "copilot":
+            raise ValueError
+        boot = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
+        return boot + int(fields[19]) / os.sysconf("SC_CLK_TCK")
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+
+
+def owned_file(path, limit):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size > limit:
+            raise ValueError
+        return stream.read(limit + 1).decode("utf-8"), info.st_mtime_ns
+
+
+def scalar(value):
+    if value.startswith('"'):
+        return json.loads(value)
+    if value.startswith("'") and value.endswith("'") and len(value) >= 2:
+        return value[1:-1].replace("''", "'")
+    if value.startswith(("'", "|", ">", "!", "&", "*", "{", "[")) or " #" in value:
+        raise ValueError
+    return value
+
+
+def workspace_name(path, sid):
+    raw, _ = owned_file(path, 256 * 1024)
+    fields = {}
+    previous = None
+    for line in raw.splitlines():
+        if line.startswith(" ") and previous == "name":
+            fields["name"] += " " + line.strip()
+            continue
+        key, sep, value = line.partition(":")
+        previous = key
+        if sep and key in ("name", "id", "user_named"):
+            if key in fields:
+                raise ValueError
+            fields[key] = value.strip()
+    if scalar(fields.get("id", "")) != sid:
+        raise ValueError
+    if not fields.get("name") or fields.get("user_named") == "false":
+        return None
+    if fields.get("user_named") != "true":
+        raise ValueError
+    name = scalar(fields["name"])
+    name.encode("utf-8")
+    return name or None
+
+
+def discover(root, warn):
+    sessions = root / "session-state"
+    try:
+        folders = list(sessions.iterdir())
+    except FileNotFoundError:
+        return []
+    owners = {}
+    live = []
+    for folder in folders:
+        if not SESSION_ID.fullmatch(folder.name):
+            continue
+        try:
+            info = folder.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+                continue
+            latest = None
+            for lock in folder.iterdir():
+                if not lock.name.startswith("inuse.") or not lock.name.endswith(".lock"):
+                    continue
+                match = re.fullmatch(r"inuse\.([1-9][0-9]{0,9})\.lock", lock.name)
+                if not match:
+                    warn("metadata")
+                    continue
+                pid = int(match[1])
+                try:
+                    if pid not in owners:
+                        owners[pid] = process_start(pid)
+                    start = owners[pid]
+                    if start is None:
+                        continue
+                    body, ns = owned_file(lock, 32)
+                    if body.strip() != str(pid):
+                        warn("metadata")
+                        continue
+                    # An older incarnation of this PID cannot own the current process.
+                    if ns / 1e9 + 0.02 >= start:
+                        latest = max(ns, latest or 0)
+                except FileNotFoundError:
+                    continue
+                except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+                    warn("metadata")
+            if latest is None:
+                continue
+            try:
+                name = workspace_name(folder / "workspace.yaml", folder.name)
+            except (OSError, ValueError):
+                warn("metadata")
+                name = None
+            live.append(Live(folder.name, latest // 1_000_000, name))
+        except FileNotFoundError:
+            continue
+        except OSError:
+            warn("metadata")
+    return live
+
+
+@dataclass(frozen=True)
+class Location:
+    session: str
+    window: str
+    pane: str
+
+
+def location(pane):
+    if not PANE.fullmatch(pane):
+        return None
+    try:
+        result = subprocess.run(
+            ["tmux", "display-message", "-p", "-t", pane,
+             "#{session_name}\t#{window_name}\t#{pane_id}"],
+            capture_output=True, text=True, timeout=0.25, check=True)
+        session, window, actual = result.stdout.rstrip("\n").split("\t")
+        if actual == pane:
+            return Location(session, window, pane)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None

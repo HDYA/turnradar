@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="@LANG@">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TurnRadar</title>
+<style>
+  :root { color-scheme:dark; font:16px/1.5 system-ui,sans-serif; background:#10151e;
+          color:#eff4ff; --muted:#a8b6ca; --edge:#2a3444; --mint:#6de4bd; }
+  body { max-width:1080px; margin:0 auto; padding:clamp(18px,5vw,64px) 5vw; }
+  header, h1, .summary, footer { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  header, footer { justify-content:space-between; }
+  h1 { font-size:1.42rem; letter-spacing:-.04em; margin:0; }
+  svg { width:36px; height:36px; color:var(--mint); }
+  #signal { color:var(--muted); font-size:.9rem; }
+  #signal.live { color:var(--mint); }
+  #signal.disconnected { color:#ffd18c; }
+  .summary { margin:40px 0 20px; gap:32px; color:var(--muted); }
+  strong { font-size:2.1rem; font-weight:550; color:#eaf1ff; padding-right:8px; }
+  #attention { color:#ffca80; }
+  section { border:1px solid var(--edge); background:#171f2c; border-radius:16px; overflow:hidden; }
+  .row { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1.5fr) 1fr minmax(0,1.1fr);
+         gap:18px; align-items:center; padding:18px 22px; border-top:1px solid var(--edge); }
+  .row:first-child { border:none; }
+  .row > * { overflow-wrap:anywhere; unicode-bidi:plaintext; }
+  #head, footer, #hint, small, .pane { font-size:.86rem; color:var(--muted); }
+  #head { background:#1b2534; padding-block:12px; }
+  small { display:block; font-family:ui-monospace,monospace; margin-top:3px; }
+  .badge { justify-self:start; font-size:.87rem; border-radius:8px; padding:5px 10px;
+           color:#b9c6da; background:color-mix(in srgb,currentColor 10%,transparent); }
+  .working { color:var(--mint); }
+  .waiting_permission { color:#ffca80; }
+  .waiting_input { color:#bfa8ff; }
+  .error { color:#ff9f9f; }
+  #empty { text-align:center; padding:48px 0; color:var(--muted); }
+  footer { margin-top:18px; font-variant-numeric:tabular-nums; }
+  @media(max-width:660px) {
+    #head { display:none; }
+    .row { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; padding:16px; }
+    .row > :nth-child(even) { justify-self:end; text-align:right; }
+    .summary { margin-top:22px; gap:18px; }
+  }
+</style>
+<header>
+  <h1><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+    <circle cx="20" cy="20" r="18"/><circle cx="20" cy="20" r="11" opacity=".45"/>
+    <path d="M20 20 32 7"/><circle cx="20" cy="20" r="2"/><circle cx="13" cy="26" r="2" fill="currentColor"/>
+  </svg>TurnRadar</h1>
+  <span id="signal" role="status"></span>
+</header>
+<main>
+  <div class="summary">
+    <div><strong id="attention">—</strong><span id="attentionLabel"></span></div>
+    <div><strong id="total">—</strong><span id="sessionsLabel"></span></div>
+  </div>
+  <section>
+    <div id="head" class="row"></div>
+    <div id="list"></div>
+    <div id="empty" hidden></div>
+  </section>
+  <footer><span id="updated"></span><span id="hint" hidden></span></footer>
+</main>
+<script>
+  const t = @MESSAGES@;
+  const el = id => document.getElementById(id);
+  function text(tag, value, cls = "") {
+    const node = document.createElement(tag);
+    node.className = cls;
+    node.textContent = value;
+    return node;
+  }
+  for (const key of ["name", "status", "duration", "pane"]) el("head").append(text("span", t[key]));
+  for (const key of ["attention", "sessions"]) el(key + "Label").textContent = t[key];
+  for (const key of ["empty", "hint"]) el(key).textContent = t[key];
+  function signal(state) {
+    if (el("signal").className === state) return;
+    el("signal").className = state;
+    el("signal").textContent = t[state];
+  }
+  function render(view) {
+    const nodes = view.rows.map(row => {
+      const item = text("div", "", "row");
+      const name = text("div", row.name);
+      const id = text("small", row.short);
+      id.title = row.id;
+      name.append(id);
+      item.append(name, text("span", row.label, "badge " + row.status),
+                  text("span", row.duration), text("span", row.pane, "pane"));
+      return item;
+    });
+    el("list").replaceChildren(...nodes);
+    el("total").textContent = nodes.length;
+    el("attention").textContent = view.attention;
+    el("updated").textContent = t.updated + " " + view.updated;
+    el("empty").hidden = nodes.length !== 0;
+    el("hint").hidden = !view.rows.some(row => row.status === "unknown");
+  }
+  let last, changed;
+  async function poll() {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    try {
+      const response = await fetch("/view.json", {cache:"no-store", signal:controller.signal});
+      if (!response.ok) throw Error();
+      const view = await response.json();
+      if (view.updated !== last) {
+        render(view);
+        last = view.updated;
+        changed = performance.now();
+      }
+      if (performance.now() - changed > 4500) throw Error();
+      signal("live");
+    } catch {
+      el("empty").hidden = true;
+      signal("disconnected");
+    } finally {
+      clearTimeout(timeout);
+      setTimeout(poll, 1000);
+    }
+  }
+  signal("connecting");
+  poll();
+</script>
+</html>

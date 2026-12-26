@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "turnradar"
+version = "0.1.0"
+description = "Know when it's your turn. A local multi-session monitor for GitHub Copilot CLI."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+turnradar = "turnradar.cli:main"
+
+[tool.setuptools]
+packages = ["turnradar"]
+
+[tool.setuptools.package-data]
+turnradar = ["*.html"]

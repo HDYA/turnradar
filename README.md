@@ -1,0 +1,186 @@
+# TurnRadar
+
+**Know when it's your turn.** Watch local GitHub Copilot CLI sessions from one
+terminal, browser tab, or JSON file. No special launcher, tmux, account connection,
+or external dashboard is required. TurnRadar cannot answer, approve, resume, or
+stop a Copilot session.
+
+## Quick start
+
+Run on the machine that hosts Copilot CLI. Use Python 3.10+ and a native
+`copilot` executable. The runtime uses only the Python standard library.
+
+```sh
+git clone https://github.com/HDYA/turnradar.git
+cd turnradar
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+turnradar --tui
+```
+
+Alternatively, from the checkout use `python3 -m turnradar` instead of `turnradar`
+in any command below, without installing anything. **Without hooks, verified
+sessions appear as `unknown`**, not idle. Enable hooks to see activity.
+
+### Opt in to user-level hooks
+
+Use the same OS user and `COPILOT_HOME` for the monitor and Copilot. Run once
+from the installation you intend to keep. This creates a separate file and
+refuses to overwrite an existing one. No changes to `settings.json` are needed.
+
+```sh
+base="${COPILOT_HOME:-$HOME/.copilot}"
+mkdir -p "$base/hooks"
+(umask 077; set -C; turnradar --hook-config > "$base/hooks/turnradar.json")
+```
+
+Start a new CLI session or resume one yourself for the hooks to load. Existing
+processes may not pick up the change. Check `/env` in Copilot to inspect loaded
+hooks. The generated configuration references absolute paths to Python and
+the installed hook; regenerate it if you move the environment. To remove **only
+this integration**, remove the file you created, then restart those CLI processes:
+
+```sh
+rm -- "${COPILOT_HOME:-$HOME/.copilot}/hooks/turnradar.json"
+```
+
+The monitor never installs hooks automatically. The hook reads JSON on stdin,
+returns no output or decision, and does not contact a UI. Policy restrictions,
+disabled hooks, a sandbox that disallows local writes, or a missing interpreter
+can prevent delivery. A missing event cannot be reconstructed.
+
+## Outputs
+
+```sh
+turnradar --help
+turnradar --json-file sessions.json
+turnradar --tui
+turnradar --web
+turnradar --json-file sessions.json --tui --web
+turnradar --lang zh-CN --help
+turnradar --tui --lang zh-CN
+turnradar --web --lang zh-CN
+turnradar --json-file sessions.json --tui --web --lang zh-CN
+```
+
+Only the requested outputs start. One scan and one reducer produce a shared
+snapshot approximately once a second. **Ctrl+C** quits the monitor alone.
+
+- **File:** the parent directory must exist. Use a dedicated filename: each
+  update replaces it atomically with a private UTF-8 file (mode `0600`).
+  Reopen by name on each read. The last snapshot remains on exit; check
+  `updated_at` before treating it as current.
+- **Terminal:** requests for attention and blocking errors come first. Short
+  IDs grow past eight characters on collisions. `#<short ID>` means unnamed;
+  `—` means unavailable. On a TTY the display refreshes in place.
+- **Web:** open the printed `http://127.0.0.1:PORT/` on the same host. There
+  are no remote assets or write endpoints. `/sessions.json` serves the same
+  v1 bytes as the file, even if file export is off. The page keeps the last
+  good rows and signals failed or stalled updates separately from an empty list.
+  On SSH, forward the printed port from your own computer if needed, e.g.
+  `ssh -N -L 43123:127.0.0.1:43123 user@host` (replace both ports and the host).
+
+默认英文；指定 `--lang zh-CN` 可切换帮助、诊断、终端和网页。请在运行 Copilot
+的机器上启动监测器。未启用钩子时，在线会话显示为“未知”；启用后新开或自行恢复
+会话即可接收状态。按 Ctrl+C 只退出监测器。语言不影响 JSON。
+
+## Snapshot v1
+
+```json
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-01T10:04:30.000Z",
+  "sessions": [
+    {
+      "id": "aa790327-85f2-452c-bf42-0d4cb59a05b1",
+      "name": "运行测试",
+      "status": "waiting_permission",
+      "status_since": "2026-12-01T10:02:15.000Z",
+      "tmux": {"session": "work", "window": "review", "pane": "%12"}
+    }
+  ]
+}
+```
+
+Key by the **full session ID**, not row position, PID, name, or pane. No live
+sessions means `"sessions": []`. `name` and `status_since` can be `null`.
+`tmux` is omitted unless a hook reports `TMUX_PANE` and a targeted
+`tmux display-message` can resolve it on the monitor's server. Times are
+UTC ISO 8601. `status_since` is the time of the last state change, not the
+last refresh. Localization never changes this contract.
+
+### Evidence and limits
+
+| Evidence | Interpretation |
+| --- | --- |
+| Verified lock, no activity evidence; `sessionStart` | `unknown`, not proof of work |
+| `userPromptSubmitted` or main tool activity without a pending wait | `working` |
+| `notification` / `permission_prompt` | `waiting_permission` |
+| `notification` / `elicitation_dialog` | `waiting_input` |
+| Successful `ask_user` completion or matching tool-call reference | Clear the corresponding wait; retain other pending waits |
+| Main `agentStop` | `idle` unless a blocking error remains; **not** proof of success |
+| `errorOccurred` with `recoverable: false` | `error` until a new turn or session |
+| `sessionEnd`, disappearance of the live lock, or process death | Remove the row |
+
+Hook timestamps, not arrival order, determine transitions. A fresh prompt starts
+a new turn. Version 1.0.129 did not supply a tool-call ID on the permission
+notification in our smoke check. In that case a parallel tool completion cannot
+prove approval: the wait can stay visible until a new prompt, main stop, failure,
+or exit. Uncorrelated simultaneous requests of the same type cannot be counted
+individually. Subagent hooks, background shell/agent notifications, recoverable
+errors, silence, and `assistant.turn_end` are not requests for attention.
+
+Discovery uses **observations, not a stable CLI API**: under
+`$COPILOT_HOME/session-state` (default `~/.copilot/session-state`), it checks
+UUID directories, owned `inuse.<PID>.lock` files containing the PID, the
+process owner, executable, live state and start time against lock time. A new
+lock excludes old events on resume. Only live candidates' `workspace.yaml`
+metadata is consulted. The parser handles the CLI's plain and quoted scalar
+forms, not arbitrary YAML. Only `user_named: true` names are shown. Missing
+or incompatible metadata may produce a warning, an unnamed row or no row.
+Linux with `/proc` is tested; macOS uses `ps` with second-resolution start
+times and is unverified. Windows, Node-wrapped CLIs and hidden process metadata
+are not supported. Use local storage, not a network share.
+
+### Privacy
+
+Choose non-sensitive `/rename` names and tmux labels. They are visible to
+readers of the output. Loopback is **not** per-user authentication: other
+users on a shared machine can reach the web port. Prefer the private file or
+terminal there. No transcripts (`events.jsonl`), historical messages, terminal
+contents, or CLI credentials are read for discovery.
+
+Only the session ID, event time, normalized transition, optional hashed tool
+reference and optional pane ID enter the SQLite handoff. No raw hook payloads,
+prompts, responses, tool arguments/results, commands or working paths are
+logged or saved. `$COPILOT_HOME/turnradar/` is private (`0700`), the database
+is `0600`. The monitor periodically prunes inactive generations after a one-hour
+grace period. With no monitor running, events accumulate until the next cleanup.
+To discard the handoff after disabling hooks and stopping the monitor, remove
+`state.sqlite3` and its SQLite sidecars in that directory. Exports are separate.
+
+## Verification
+
+```sh
+python3 -m unittest discover -s tests -v
+python3 tests/smoke.py
+```
+
+The first command uses synthetic fixtures only. The optional Linux smoke
+check requires Copilot CLI with ACP and offline provider support. It creates
+a temporary home, uses a loopback server with fixed replies (no cloud inference),
+runs independent CLI processes, and cleans up only its own processes and files.
+It does not approve or answer the test dialogs.
+
+**2026-12-26 · Linux · Python 3.10.12 · GitHub Copilot CLI 1.0.129:** observed
+two pre-existing ACP sessions in one PID (`unknown`), a third named session in
+another PID (`working` then `idle`), live `/rename`, monitor restart, crash
+with stale lock and final empty list. A second pair showed `waiting_input`
+and `waiting_permission` at the same time. The reducer's blocking-error,
+correlated continuation, delayed delivery, PID reuse and pane-resume cases
+use synthetic events/metadata. Firefox 162 also showed literal HTML-like names,
+stalled updates, recovery and disconnection with the last rows intact.
+
+References: [Copilot hooks](https://docs.github.com/en/copilot/reference/hooks-reference)
+and [multiple CLI sessions](https://docs.github.com/en/copilot/how-tos/copilot-cli/use-copilot-cli/work-with-multiple-sessions).
