@@ -30,6 +30,23 @@ def parse(argv):
     return args
 
 
+def export_path(path, root):
+    # Atomic replacement writes the directory entry, not a final symlink's target.
+    dest = path.parent.resolve() / path.name
+    target = dest.resolve()
+    root = root.resolve()
+    reserved = ("session-state", "turnradar", "hooks", "instructions", "agents", "skills",
+                "settings.json", "config.json", "providers.json", "mcp-config.json",
+                "copilot-instructions.md", "session-store.db", "session-store.db-wal",
+                "session-store.db-shm", "session-store.db-journal")
+    for name in reserved:
+        entry = root / name
+        real = entry.resolve() if entry.is_symlink() else entry
+        if dest.is_relative_to(entry) or dest.is_relative_to(real) or target.is_relative_to(real):
+            raise PermissionError
+    return dest
+
+
 def run(args, t, stop):
     def report(key, error=None):
         suffix = f" (errno {error.errno})" if error and error.errno else ""
@@ -50,11 +67,7 @@ def run(args, t, stop):
     try:
         if args.json_file:
             phase = "file_error"
-            dest = args.json_file.resolve()
-            for folder in ("session-state", "turnradar", "hooks"):
-                if dest.is_relative_to((home() / folder).resolve()):
-                    report(phase)
-                    return 1
+            dest = export_path(args.json_file, collector.root)
         if args.web:
             phase = "web_error"
             web = Web(args.lang, t)
@@ -68,7 +81,7 @@ def run(args, t, stop):
             encoded = snapshot.encode()
             if args.json_file:
                 phase = "file_error"
-                export(args.json_file, encoded)
+                export(dest, encoded)
             if web:
                 phase = "web_error"
                 web.publish(snapshot, encoded)

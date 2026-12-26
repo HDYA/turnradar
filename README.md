@@ -69,6 +69,8 @@ snapshot approximately once a second. **Ctrl+C** quits the monitor alone.
 
 - **File:** the parent directory must exist. Use a dedicated filename: each
   update replaces it atomically with a private UTF-8 file (mode `0600`).
+  Keep exports separate from Copilot's settings, hooks, session data and
+  TurnRadar's private database. These destinations are rejected.
   Reopen by name on each read. The last snapshot remains on exit; check
   `updated_at` before treating it as current.
 - **Terminal:** requests for attention and blocking errors come first. Short

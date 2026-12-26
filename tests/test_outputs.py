@@ -135,3 +135,22 @@ class OutputTests(unittest.TestCase):
         self.assertNotIn("\033", text)
         self.assertIn("测试", text)
         self.assertEqual(json.loads(snapshot.encode())["sessions"][0]["name"], row.name)
+
+    def test_export_cannot_replace_cli_state(self):
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, COPILOT_HOME=d):
+            root = Path(d)
+            (root / "hooks").mkdir()
+            original = root / "user.json"
+            original.write_text("keep")
+            hook = root / "hooks" / "local.json"
+            hook.symlink_to(original)
+            for path in (root / "settings.json", root / "config.json", root / "session-store.db", hook):
+                if not path.is_symlink():
+                    path.write_text("keep")
+                stop = Event()
+                stop.wait = lambda _: stop.set()
+                with self.subTest(path=path.name), patch("sys.stderr", new_callable=io.StringIO):
+                    result = run(parse(["--json-file", str(path)]), catalog("en"), stop)
+                    self.assertEqual(result, 1)
+                    self.assertEqual(path.read_text(), "keep")
+            self.assertTrue(hook.is_symlink())
