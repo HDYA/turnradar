@@ -74,7 +74,8 @@ snapshot approximately once a second. **Ctrl+C** quits the monitor alone.
   Reopen by name on each read. The last snapshot remains on exit; check
   `updated_at` before treating it as current.
 - **Terminal:** requests for attention and blocking errors come first. Short
-  IDs grow past eight characters on collisions. `#<short ID>` means unnamed;
+  IDs grow past eight characters on collisions. On narrow displays the pane
+  column can be omitted and long names shortened. `#<short ID>` means unnamed;
   `—` means unavailable. On a TTY the display refreshes in place.
 - **Web:** open the printed `http://127.0.0.1:PORT/` on the same host. There
   are no remote assets or write endpoints. `/sessions.json` serves the same
@@ -116,7 +117,8 @@ last refresh. Localization never changes this contract.
 
 | Evidence | Interpretation |
 | --- | --- |
-| Verified lock, no activity evidence; `sessionStart` | `unknown`, not proof of work |
+| Verified lock, no activity evidence | `unknown`, not proof of work |
+| `sessionStart` on an already live lock | Refresh identity without clearing a wait |
 | `userPromptSubmitted` or main tool activity without a pending wait | `working` |
 | `notification` / `permission_prompt` | `waiting_permission` |
 | `notification` / `elicitation_dialog` | `waiting_input` |

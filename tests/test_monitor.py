@@ -71,6 +71,13 @@ class TransitionTests(unittest.TestCase):
         self.assertEqual(reduce_events([stop, event("sessionEnd", 20),
                                         event("sessionStart", 40)])[:2], ("unknown", None))
 
+    def test_identity_refresh_is_not_an_approval(self):
+        wait = event("notification", 10, notification_type="permission_prompt", toolCallId="A")
+        refresh = event("sessionStart", 15)._replace(pane="%8")
+        self.assertEqual(reduce_events([refresh, wait]), ("waiting_permission", iso(START + 10), "%8"))
+        done = event("postToolUse", 10, toolCallId="A")
+        self.assertEqual(reduce_events([done, wait])[0], "working")
+
 
 class Fixture(unittest.TestCase):
     def setUp(self):
@@ -197,6 +204,17 @@ class Fixture(unittest.TestCase):
         (self.root / "turnradar/state.sqlite3").chmod(0o644)
         self.assertEqual(self.collector.collect().sessions[0].status, "unknown")
         self.assertIn("storage", self.warnings)
+
+    def test_incompatible_handoff_only_degrades_the_affected_row(self):
+        self.lock()
+        self.lock(OTHER)
+        record(self.root, event("agentStop"))
+        record(self.root, event("userPromptSubmitted", 2)._replace(kind="future-event"))
+        record(self.root, event("notification", 1, sessionId=OTHER,
+                                notification_type="permission_prompt"))
+        states = {s.id: s.status for s in self.collector.collect().sessions}
+        self.assertEqual(states, {SID: "unknown", OTHER: "waiting_permission"})
+        self.assertIn("handoff", self.warnings)
 
     def test_concurrent_writer_does_not_hide_committed_wait(self):
         self.lock()

@@ -8,7 +8,7 @@ import tempfile
 import time
 
 from .discovery import Location, discover, location
-from .hook import Event, connect
+from .hook import Event, PANE, connect
 
 
 def iso(ms):
@@ -54,7 +54,7 @@ def export(path: Path, contents: bytes):
         Path(temp.name).unlink(missing_ok=True)
 
 
-ORDER = ("start", "prompt", "progress", "permission", "input", "answer",
+ORDER = ("start", "prompt", "permission", "input", "progress", "answer",
          "stop", "error", "end")
 ATTENTION = {"waiting_permission", "waiting_input", "error"}
 
@@ -69,6 +69,9 @@ def reduce_events(events):
             continue
         if kind == "start" or event.pane:
             pane = event.pane
+        # Discovery already excludes prior locks. Refreshing this identity is not a response.
+        if kind == "start" and status != "ended":
+            continue
         if kind in ("start", "end", "prompt", "stop", "error"):
             waits.clear()
             new = {"start": "unknown", "end": "ended", "prompt": "working",
@@ -111,6 +114,20 @@ class Collector:
             self.db.close()
             self.db = None
 
+    def _session_events(self, db, session, now):
+        rows = db.execute("SELECT sid, at, kind, ref, pane FROM events "
+                          "WHERE sid=? AND at>=? AND at<=?", (session.sid, session.since, now))
+        events = []
+        for row in rows:
+            event = Event(*row)
+            if (event.kind not in ORDER or type(event.at) is not int
+                    or not isinstance(event.ref, str) or not isinstance(event.pane, str)
+                    or (event.pane and not PANE.fullmatch(event.pane))):
+                self.warn("handoff")
+                return []
+            events.append(event)
+        return events
+
     def _events(self, live, now):
         if not (self.root / "turnradar").exists():
             return {}
@@ -122,19 +139,16 @@ class Collector:
                     # Keep a grace period for hooks racing lock creation or a scan.
                     cutoff = now - 3600_000
                     current = {s.sid: s.since for s in live}
-                    for sid, first in db.execute("SELECT sid, min(at) FROM events GROUP BY sid").fetchall():
+                    oldest = db.execute("SELECT sid, min(at) FROM events "
+                                        "WHERE typeof(at)='integer' GROUP BY sid").fetchall()
+                    for sid, first in oldest:
                         before = min(current.get(sid, cutoff), cutoff)
                         if first < before:
                             db.execute("DELETE FROM events WHERE sid=? AND at<?", (sid, before))
                     self.cleanup_at = now + 600_000
                 if not db.in_transaction:
                     db.execute("BEGIN")
-                return {
-                    s.sid: [Event(*row) for row in db.execute(
-                        "SELECT * FROM events WHERE sid=? AND at>=? AND at<=?",
-                        (s.sid, s.since, now))]
-                    for s in live
-                }
+                return {s.sid: self._session_events(db, s, now) for s in live}
         except (OSError, sqlite3.Error) as error:
             self.close()
             if isinstance(error, OSError):

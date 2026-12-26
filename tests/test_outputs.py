@@ -13,7 +13,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from turnradar.cli import parse, run
-from turnradar.display import catalog, render
+from turnradar.display import catalog, render, width
 from turnradar.monitor import Session, Snapshot, export
 from turnradar.web import Web
 
@@ -127,6 +127,23 @@ class OutputTests(unittest.TestCase):
             self.assertIn("无法写入", failed.stderr)
             self.assertNotIn(d, failed.stderr)
             self.assertIn("Invalid options", cli().stderr)
+            loop = Path(d) / "loop"
+            loop.symlink_to(loop)
+            failed = cli("--json-file", str(loop), "--lang=zh-CN")
+            self.assertEqual(failed.returncode, 1)
+            self.assertIn("无法写入", failed.stderr)
+            self.assertNotIn("Traceback", failed.stderr)
+            self.assertNotIn(d, failed.stderr)
+
+    def test_wide_name_does_not_push_other_sessions_off_screen(self):
+        sessions = tuple(Session(f"{i:08x}" + SNAP.sessions[0].id[8:], "运行测试" * 35,
+                                 "waiting_input", None) for i in range(7))
+        text = render(Snapshot(SNAP.updated_at, sessions), catalog("zh-CN"), columns=80)
+        self.assertTrue(all(width(line) <= 80 for line in text.splitlines()))
+        self.assertIn("运行测试", text)
+        self.assertIn("等待回答", text)
+        for s in sessions:
+            self.assertIn(s.id[:8], text)
 
     def test_terminal_escapes_controls_without_altering_snapshot(self):
         row = Session(SNAP.sessions[0].id, "测试\033[2J\nX", "unknown", None)

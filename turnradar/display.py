@@ -135,7 +135,18 @@ def width(value):
                2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in value)
 
 
-def render(snapshot, t, url=None):
+def clip(value, limit):
+    if width(value) <= limit:
+        return value
+    used = 0
+    for i, c in enumerate(value):
+        used += width(c)
+        if used >= limit:
+            return value[:i] + "…"
+    return value
+
+
+def render(snapshot, t, url=None, columns=None):
     lines = [f"TurnRadar  ·  {t['updated']} {snapshot.updated_at}  ·  {t['exit']}"]
     if url:
         lines.append(url)
@@ -147,9 +158,18 @@ def render(snapshot, t, url=None):
         lines.append(t["empty"])
     else:
         widths = [max(map(width, column)) for column in zip(*table)]
+        if columns:
+            # Keep identity, status and duration intact; drop the optional pane before the name.
+            available = columns - sum(widths[:3]) - 6
+            if available < widths[4] + 2 + min(12, widths[3]):
+                widths.pop()
+            else:
+                available -= widths[4] + 2
+            widths[3] = min(widths[3], max(1, available))
         for row in table:
+            cells = [clip(c, size) for c, size in zip(row, widths)]
             lines.append("  ".join(c + " " * (size - width(c))
-                                   for size, c in zip(widths, row)).rstrip())
+                                   for size, c in zip(widths, cells)).rstrip())
         if any(s.status == "unknown" for s in snapshot.sessions):
             lines.append(t["hint"])
     return "\n".join(lines)
@@ -160,6 +180,10 @@ class Terminal:
         self.tty = sys.stdout.isatty()
         if self.tty:
             print("\033[?1049h\033[?25l", end="", flush=True)
+
+    @property
+    def columns(self):
+        return shutil.get_terminal_size().columns if self.tty else None
 
     def show(self, content):
         if self.tty:

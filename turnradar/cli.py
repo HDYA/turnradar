@@ -33,7 +33,7 @@ def parse(argv):
 def export_path(path, root):
     # Atomic replacement writes the directory entry, not a final symlink's target.
     dest = path.parent.resolve() / path.name
-    target = dest.resolve()
+    target = dest.resolve(strict=True) if dest.is_symlink() else dest
     root = root.resolve()
     reserved = ("session-state", "turnradar", "hooks", "instructions", "agents", "skills",
                 "settings.json", "config.json", "providers.json", "mcp-config.json",
@@ -67,7 +67,11 @@ def run(args, t, stop):
     try:
         if args.json_file:
             phase = "file_error"
-            dest = export_path(args.json_file, collector.root)
+            try:
+                dest = export_path(args.json_file, collector.root)
+            except RuntimeError:  # Path.resolve() reports symlink loops this way before Python 3.13.
+                report(phase)
+                return 1
         if args.web:
             phase = "web_error"
             web = Web(args.lang, t)
@@ -89,7 +93,7 @@ def run(args, t, stop):
                     print(f"{t['url']}: {web.url}", flush=True)
             if terminal:
                 phase = "tui_error"
-                terminal.show(render(snapshot, t, web.url if web else None))
+                terminal.show(render(snapshot, t, web.url if web else None, terminal.columns))
             first = False
             stop.wait(1)
     except (OSError, UnicodeError) as error:
