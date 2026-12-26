@@ -42,7 +42,7 @@ class Web:
     def __init__(self, lang, t):
         self.t = t
         template = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
-        messages = {k: v for k, v in t.items() if k not in ("cwd", "dir", "time")}
+        messages = {k: v for k, v in t.items() if k not in ("cwd", "dir", "time", "short_status")}
         self.page = template.replace("@LANG@", lang).replace(
             "@MESSAGES@", json.dumps(messages, ensure_ascii=False)).encode()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

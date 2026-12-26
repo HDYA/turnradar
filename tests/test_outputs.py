@@ -201,6 +201,36 @@ class OutputTests(unittest.TestCase):
                     text = render(snap, t, columns=columns)
                     self.assertTrue(all(width(line) <= columns for line in text.splitlines()))
 
+    def test_narrow_wait_labels_remain_distinct(self):
+        sessions = tuple(Session(f"{i:08x}" + SNAP.sessions[0].id[8:], "Demo Name", status,
+                                 "2026-12-01T09:04:30.000Z")
+                         for i, status in enumerate(("waiting_permission", "waiting_input")))
+        snap = Snapshot(SNAP.updated_at, sessions)
+        for lang, columns, labels in (("en", 34, ("Permit", "Input")),
+                                      ("zh-CN", 28, ("待授权", "待回答"))):
+            with self.subTest(lang=lang):
+                t = catalog(lang)
+                narrow = render(snap, t, columns=columns).splitlines()[2:]
+                wide = render(snap, t, columns=98).splitlines()[2:]
+                for i, session in enumerate(sessions):
+                    self.assertIn(labels[i], narrow[i])
+                    self.assertLessEqual(width(narrow[i]), columns)
+                    self.assertIn(t[session.status], wide[i])
+
+    def test_twenty_columns_preserve_distinct_ids_and_the_web_address(self):
+        sessions = tuple(Session(prefix + SNAP.sessions[0].id[10:], "Demo Name",
+                                 "waiting_permission", SNAP.sessions[0].status_since, cwd=CWD)
+                         for prefix in ("aa790327-8", "aa790327-b"))
+        snap = Snapshot(SNAP.updated_at, sessions)
+        url = "http://127.0.0.1:43123/"
+        for lang in ("en", "zh-CN"):
+            with self.subTest(lang=lang):
+                lines = render(snap, catalog(lang), url, columns=20).splitlines()
+                self.assertTrue(all(width(line) <= 20 for line in lines))
+                for session, line in zip(sessions, lines[-2:]):
+                    self.assertIn(session.id[:10], line)
+                self.assertEqual("".join(lines[1:-3]), url)
+
     def test_interactive_table_keeps_both_names_and_path_tail_at_98_columns(self):
         first = Session(SNAP.sessions[0].id, "运行测试" * 4 + "项目", "waiting_permission",
                         SNAP.sessions[0].status_since, Location("dev", "build" * 10, "%2"),

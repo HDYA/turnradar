@@ -39,6 +39,7 @@ EN = {
     "working": "Working",
     "waiting_input": "Waiting for input",
     "waiting_permission": "Waiting for permission",
+    "short_status": {"waiting_input": "Input", "waiting_permission": "Permit"},
     "error": "Error",
     "empty": "No live sessions",
     "live": "Live",
@@ -75,6 +76,7 @@ ZH = {
     "time": "时长", "cwd": "工作目录", "dir": "目录", "pane": "窗格",
     "unknown": "未知", "idle": "空闲", "working": "工作中",
     "waiting_input": "等待回答", "waiting_permission": "等待授权", "error": "错误",
+    "short_status": {"waiting_input": "待回答", "waiting_permission": "待授权"},
     "empty": "没有在线会话", "live": "实时更新", "connecting": "正在连接…",
     "disconnected": "更新中断，正在重试。上次数据可能已过期。",
     "updated": "更新于", "attention": "需要关注", "sessions": "在线会话",
@@ -177,22 +179,31 @@ def table_widths(table, columns, t):
         elif sizes["cwd"] < width(t["cwd"]):
             table[0]["cwd"] = t["dir"]
 
-    # Keep a readable name alongside the live state, even on very small screens.
+    # Avoid clipping both wait labels to the same prefix.
     name_width = sizes["name"]
-    for key, minimum in (("name", 8), ("status", 6), ("name", 4)):
-        if overflow() > 0 and sizes[key] > minimum:
-            sizes[key] = max(minimum, sizes[key] - overflow())
-    for key in ("duration", "id", "status"):
+    sizes["name"] = min(name_width, 8)
+    if overflow() > 0:
+        limit = max(6, sizes["status"] - overflow())
+        for row in table[1:]:
+            if width(row["status"]) > limit:
+                row["status"] = t["short_status"].get(row["state"], row["status"])
+        sizes["status"] = min(limit, max(width(row["status"]) for row in table))
+    sizes["name"] = min(name_width, 4)
+    for key in ("duration", "name", "status"):
         if overflow() > 0:
             del sizes[key]
-    sizes["name"] = min(name_width, sizes["name"] - overflow())
+    if "name" in sizes:
+        sizes["name"] = min(name_width, sizes["name"] - overflow())
+    sizes["id"] = min(sizes["id"], columns)
     return sizes
 
 
 def render(snapshot, t, url=None, columns=None, *, show_cwd=True):
     lines = [f"TurnRadar  ·  {t['updated']} {snapshot.updated_at}  ·  {t['exit']}"]
     if url:
-        lines.append(url)
+        # The loopback URL is ASCII. Wrap rather than elide the port.
+        chunk = columns or len(url)
+        lines.extend(url[i:i + chunk] for i in range(0, len(url), chunk))
     if not snapshot.sessions:
         lines.append(t["empty"])
     else:
@@ -201,7 +212,8 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True):
             del headings["cwd"]
         table = [headings]
         for session, row in zip(snapshot.sessions, rows(snapshot, t)):
-            table.append({"id": row["short"], "status": row["label"], "duration": row["duration"],
+            table.append({"id": row["short"], "state": row["status"], "status": row["label"],
+                          "duration": row["duration"],
                           "name": plain(row["name"]), "pane": plain(row["pane"]),
                           "cwd": plain(session.cwd or "—") if show_cwd else ""})
         widths = table_widths(table, columns, t)
