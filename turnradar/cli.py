@@ -98,7 +98,8 @@ def run(args, t, stop):
                     print(f"{t['url']}: {web.url}", flush=True)
             if terminal:
                 phase = "tui_error"
-                frame = render(snapshot, t, web.url if web else None, terminal.columns)
+                frame = render(snapshot, t, web.url if web else None, terminal.columns,
+                               show_cwd=terminal.tty)
                 terminal.show("\n".join([*messages, frame]) if terminal.tty else frame)
             first = False
             stop.wait(1)
