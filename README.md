@@ -69,10 +69,13 @@ snapshot approximately once a second. **Ctrl+C** quits the monitor alone.
 
 - **File:** the parent directory must exist. Use a dedicated filename: each
   update replaces it atomically with a private UTF-8 file (mode `0600`).
+  Keep exports separate from Copilot's settings, hooks, session data and
+  TurnRadar's private database. These destinations are rejected.
   Reopen by name on each read. The last snapshot remains on exit; check
   `updated_at` before treating it as current.
 - **Terminal:** requests for attention and blocking errors come first. Short
-  IDs grow past eight characters on collisions. `#<short ID>` means unnamed;
+  IDs grow past eight characters on collisions. On narrow displays the pane
+  column can be omitted and long names shortened. `#<short ID>` means unnamed;
   `—` means unavailable. On a TTY the display refreshes in place.
 - **Web:** open the printed `http://127.0.0.1:PORT/` on the same host. There
   are no remote assets or write endpoints. `/sessions.json` serves the same
@@ -114,7 +117,8 @@ last refresh. Localization never changes this contract.
 
 | Evidence | Interpretation |
 | --- | --- |
-| Verified lock, no activity evidence; `sessionStart` | `unknown`, not proof of work |
+| Verified lock, no activity evidence | `unknown`, not proof of work |
+| `sessionStart` on an already live lock | Refresh identity without clearing a wait |
 | `userPromptSubmitted` or main tool activity without a pending wait | `working` |
 | `notification` / `permission_prompt` | `waiting_permission` |
 | `notification` / `elicitation_dialog` | `waiting_input` |
@@ -124,7 +128,10 @@ last refresh. Localization never changes this contract.
 | `sessionEnd`, disappearance of the live lock, or process death | Remove the row |
 
 Hook timestamps, not arrival order, determine transitions. A fresh prompt starts
-a new turn. Version 1.0.129 did not supply a tool-call ID on the permission
+a new turn and takes precedence over a stop in the same millisecond. If a new
+lock, start and end coincide, only a later prompt confirms the resumed turn.
+An answer clears at most one request. Resolving a dialog does not cancel a
+blocking error. Version 1.0.129 did not supply a tool-call ID on the permission
 notification in our smoke check. In that case a parallel tool completion cannot
 prove approval: the wait can stay visible until a new prompt, main stop, failure,
 or exit. Uncorrelated simultaneous requests of the same type cannot be counted
@@ -155,8 +162,10 @@ Only the session ID, event time, normalized transition, optional hashed tool
 reference and optional pane ID enter the SQLite handoff. No raw hook payloads,
 prompts, responses, tool arguments/results, commands or working paths are
 logged or saved. `$COPILOT_HOME/turnradar/` is private (`0700`), the database
-is `0600`. The monitor periodically prunes inactive generations after a one-hour
-grace period. With no monitor running, events accumulate until the next cleanup.
+is `0600`. The monitor prunes old records for absent sessions only after an
+hour of observed absence, not an hour of inactivity. Inaccessible locks do not
+count as evidence of absence. With no monitor running, events accumulate
+until the next cleanup.
 To discard the handoff after disabling hooks and stopping the monitor, remove
 `state.sqlite3` and its SQLite sidecars in that directory. Exports are separate.
 
@@ -173,7 +182,7 @@ a temporary home, uses a loopback server with fixed replies (no cloud inference)
 runs independent CLI processes, and cleans up only its own processes and files.
 It does not approve or answer the test dialogs.
 
-**2026-12-26 · Linux · Python 3.10.12 · GitHub Copilot CLI 1.0.129:** observed
+**Initial version `d111b1a` · 2026-12-26 · Linux · Python 3.10.12 · GitHub Copilot CLI 1.0.129:** observed
 two pre-existing ACP sessions in one PID (`unknown`), a third named session in
 another PID (`working` then `idle`), live `/rename`, monitor restart, crash
 with stale lock and final empty list. A second pair showed `waiting_input`

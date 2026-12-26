@@ -48,8 +48,9 @@ class Web:
         self.url = f"http://127.0.0.1:{self.server.server_port}/"
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
 
-    def publish(self, snapshot, encoded):
+    def publish(self, snapshot, encoded, notices=()):
         view = {"updated": snapshot.updated_at, "rows": list(rows(snapshot, self.t)),
+                "notices": notices,
                 "attention": sum(s.status in ATTENTION for s in snapshot.sessions)}
         self.server.pages = {"/": self.page, "/sessions.json": encoded,
                              "/view.json": json.dumps(view, ensure_ascii=False).encode()}

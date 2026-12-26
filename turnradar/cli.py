@@ -30,6 +30,23 @@ def parse(argv):
     return args
 
 
+def export_path(path, root):
+    # Atomic replacement writes the directory entry, not a final symlink's target.
+    dest = path.parent.resolve() / path.name
+    target = dest.resolve(strict=True) if dest.is_symlink() else dest
+    root = root.resolve()
+    reserved = ("session-state", "turnradar", "hooks", "instructions", "agents", "skills",
+                "settings.json", "config.json", "providers.json", "mcp-config.json",
+                "copilot-instructions.md", "session-store.db", "session-store.db-wal",
+                "session-store.db-shm", "session-store.db-journal")
+    for name in reserved:
+        entry = root / name
+        real = entry.resolve() if entry.is_symlink() else entry
+        if dest.is_relative_to(entry) or dest.is_relative_to(real) or target.is_relative_to(real):
+            raise PermissionError
+    return dest
+
+
 def run(args, t, stop):
     def report(key, error=None):
         suffix = f" (errno {error.errno})" if error and error.errno else ""
@@ -39,22 +56,25 @@ def run(args, t, stop):
         report("unsupported")
         return 1
     warned = set()
+    notices = set()
 
     def warn(key):
+        notices.add(key)
         if key not in warned:
             report(key)
             warned.add(key)
 
     collector = Collector(home(), warn)
     web = terminal = None
+    failure = None
     try:
         if args.json_file:
             phase = "file_error"
-            dest = args.json_file.resolve()
-            for folder in ("session-state", "turnradar", "hooks"):
-                if dest.is_relative_to((home() / folder).resolve()):
-                    report(phase)
-                    return 1
+            try:
+                dest = export_path(args.json_file, collector.root)
+            except RuntimeError:  # Path.resolve() reports symlink loops this way before Python 3.13.
+                report(phase)
+                return 1
         if args.web:
             phase = "web_error"
             web = Web(args.lang, t)
@@ -64,30 +84,36 @@ def run(args, t, stop):
         first = True
         while not stop.is_set():
             phase = "scan_error"
+            notices.clear()
             snapshot = collector.collect()
+            messages = [t[key] for key in sorted(notices)]
             encoded = snapshot.encode()
             if args.json_file:
                 phase = "file_error"
-                export(args.json_file, encoded)
+                export(dest, encoded)
             if web:
                 phase = "web_error"
-                web.publish(snapshot, encoded)
+                web.publish(snapshot, encoded, messages)
                 if first:
                     print(f"{t['url']}: {web.url}", flush=True)
             if terminal:
                 phase = "tui_error"
-                terminal.show(render(snapshot, t, web.url if web else None))
+                frame = render(snapshot, t, web.url if web else None, terminal.columns)
+                terminal.show("\n".join([*messages, frame]) if terminal.tty else frame)
             first = False
             stop.wait(1)
     except (OSError, UnicodeError) as error:
-        report(phase, error if isinstance(error, OSError) else None)
-        return 1
+        failure = (phase, error if isinstance(error, OSError) else None)
     finally:
         collector.close()
         if web:
             web.close()
         if terminal:
             terminal.close()
+    if failure:
+        # Report on the restored screen, not on the discarded alternate screen.
+        report(*failure)
+        return 1
     return 0
 
 
