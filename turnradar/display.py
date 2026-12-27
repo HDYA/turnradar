@@ -257,9 +257,10 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, c
                           "pane_id": plain(session.tmux.pane) if session.tmux else "",
                           "cwd": plain(session.cwd or "—") if show_cwd else ""})
         widths = table_widths(table, columns, t, automatic=fields is None)
-        color_key = "status" if "status" in widths else next(iter(widths), None)
         for row in table:
             cells = []
+            color_key = "status" if "status" in widths else next(
+                (key for key in widths if row[key].strip()), None)
             for key, size in widths.items():
                 cell = clip(row[key], size, suffix=key in ("cwd", "tmux") and row is not headings)
                 if key == next(reversed(widths)):

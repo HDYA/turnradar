@@ -104,7 +104,7 @@ the directory suffix or pane ID. Columns may still be dropped if they cannot
 fit. Redirected output always omits `cwd`; selecting only `cwd` requires a TTY.
 
 The table is monochrome by default (`--tui-color off`). Use `--tui-color on`
-to color the status label, or the first visible cell if the status column
+to color the status label, or the first nonblank cell if the status column
 is hidden. Permission requests are yellow, questions magenta, errors red,
 working green, idle cyan and unknown gray. Colors are terminal-only; redirected
 output stays plain.
@@ -115,7 +115,7 @@ output stays plain.
 `--tui --tui-columns id,status,name,tmux` 按顺序显示短 ID、状态、会话名和窗格。
 将 `tmux` 换成 `cwd` 可改为显示工作目录。重定向时不输出工作目录。
 表格默认单色（`--tui-color off`）。`--tui --tui-color on` 为状态文字着色；
-状态列隐藏时，改为首个可见单元格着色。黄色表示等待授权，紫色表示等待回答，
+状态列隐藏时，改为首个非空白单元格着色。黄色表示等待授权，紫色表示等待回答，
 红色表示错误，绿色表示工作中，青色表示空闲，灰色表示未知。重定向时不着色。
 
 ## Snapshot v1

@@ -47,6 +47,12 @@ class OutputTests(unittest.TestCase):
                     if fields is None:
                         self.assertEqual([label for _, label in spans], [t[state] for state in states])
 
+    def test_color_skips_blank_cells_when_status_is_hidden(self):
+        session = Session(SNAP.sessions[0].id, "\t", "idle", None)
+        text = render(Snapshot(SNAP.updated_at, (session,)), catalog("en"),
+                      fields=("name", "id"), color=True)
+        self.assertIn("\033[36maa790327\033[0m", text)
+
     def test_tui_color_is_opt_in_and_never_redirected(self):
         for flags, tty, colored in (([], True, False), (["--tui-color=off"], True, False),
                                     (["--tui-color", "on"], True, True), (["--tui-color=on"], False, False)):
