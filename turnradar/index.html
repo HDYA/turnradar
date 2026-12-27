@@ -31,9 +31,11 @@
   strong { font-size:2.1rem; font-weight:550; color:#eaf1ff; padding-right:8px; }
   #attention { color:#ffca80; }
   section { border:1px solid var(--edge); background:#171f2c; border-radius:16px; overflow:hidden; }
-  .row { display:grid; grid-template-columns:minmax(0,2fr) 1.5fr;
+  .row { display:grid; grid-template-columns:minmax(0,2fr) minmax(var(--status-min,auto),1.5fr);
          grid-auto-flow:column; grid-auto-columns:1fr minmax(0,1.1fr);
          gap:18px; align-items:baseline; padding:18px 22px; border-top:1px solid var(--edge); }
+  /* Independent row grids need the same minimum: four Chinese characters plus badge padding. */
+  .row:lang(zh-CN) { --status-min:calc(4rem + 20px); }
   .row:first-child { border:none; }
   .row > * { overflow-wrap:anywhere; unicode-bidi:plaintext; }
   #head, footer, #hint, small, .pane { font-size:.86rem; color:var(--muted); }
@@ -43,9 +45,11 @@
   #head button:hover, #head button:focus-visible, #head button.active { color:var(--mint); }
   #head button.active { font-weight:600; }
   small { display:block; font-family:ui-monospace,monospace; margin-top:3px; }
-  .badge { justify-self:start; font-size:.87rem; border-radius:8px; padding:5px 10px;
+  .badge { justify-self:start; border-radius:8px; padding:5px 10px;
            color:#b9c6da; background:color-mix(in srgb,currentColor 10%,transparent); }
-  .working { color:var(--mint); white-space:nowrap; }
+  .badge:lang(zh-CN) { word-break:keep-all; overflow-wrap:normal; }
+  .evidence { word-break:normal; overflow-wrap:anywhere; }
+  .working { color:var(--mint); }
   .waiting_background { color:#87ffaf; }
   .waiting_permission { color:#ffca80; }
   .waiting_input { color:#bfa8ff; }
@@ -185,8 +189,9 @@
       const id = text("small", row.short);
       id.title = row.id;
       name.append(id);
-      const label = t[row.status] + (row.evidence ? " · " + t[row.evidence] : "");
-      item.append(name, text("span", label, "badge " + row.status));
+      const badge = text("span", t[row.status], "badge " + row.status);
+      if (row.evidence) badge.append(text("span", " · " + t[row.evidence], "evidence"));
+      item.append(name, badge);
       if (!headers.get("duration").hidden) {
         const duration = row.elapsed ? row.elapsed[0] + t[row.elapsed[1]] : "—";
         item.append(text("span", duration));

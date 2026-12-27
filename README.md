@@ -519,6 +519,10 @@ a temporary home, uses a loopback server with fixed replies (no cloud inference)
 runs independent CLI processes, and cleans up only its own processes and files.
 It does not approve or answer the test dialogs.
 
+With Node.js, Playwright and its Chromium browser available, run
+`TURNRADAR_BROWSER_TESTS=1 python3 -m unittest discover -s tests -p test_web_language.py`
+to also check status wrapping with enlarged text in a narrow viewport.
+
 **Initial version `d111b1a` · 2026-12-26 · Linux · Python 3.10.12 · GitHub Copilot CLI 1.0.129:** observed
 two pre-existing ACP sessions in one PID (`unknown`), a third named session in
 another PID (`working` then `idle`), live `/rename`, monitor restart, crash
