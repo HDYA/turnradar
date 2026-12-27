@@ -37,9 +37,10 @@ EN = {
     "intro": "Know when it's your turn. Monitor local Copilot CLI sessions (read-only).",
     "file_help": "Atomically update a private UTF-8 JSON file.",
     "tui_help": "Refresh in place. Press q in an interactive terminal or Ctrl+C to quit.",
-    "style_help": "With --tui, choose plain (default) or dashboard with counts and state symbols.",
+    "style_help": "With --tui, choose plain (default), dashboard (summary) or fancy (session cards).",
     "columns_help": "With --tui, list columns once each, in display order: " + ",".join(TUI_COLUMNS),
-    "color_help": "With --tui, color states on interactive terminals only (plain: off, dashboard: on).",
+    "color_help": "With --tui, color states on interactive terminals only (plain: off, dashboard/fancy: on).",
+    "more": "+{} more sessions",
     "sort_help": ("With --tui, sort rows (default: attention first, then ID).\n"
                   "    status-duration  Group by status, attention first; longest in state first.\n"
                   "    cwd              Sort by full working directory, missing directories last.\n"
@@ -95,9 +96,10 @@ ZH = {
     "intro": "轮到你时，一目了然。只读监测本机 Copilot CLI 会话。",
     "file_help": "原子更新仅当前用户可读写的 UTF-8 JSON 文件。",
     "tui_help": "在终端原地刷新。交互式终端按 q 或 Ctrl+C 退出。",
-    "style_help": "配合 --tui，选择普通表格 plain（默认）或带计数和状态符号的仪表盘 dashboard。",
+    "style_help": "配合 --tui，选择普通表格 plain（默认）、汇总仪表盘 dashboard 或会话卡片 fancy。",
     "columns_help": "配合 --tui，按显示顺序选择列，不可重复：" + ",".join(TUI_COLUMNS),
-    "color_help": "配合 --tui，仅在交互式终端为会话状态着色（普通表格默认 off，仪表盘默认 on）。",
+    "color_help": "配合 --tui，仅在交互式终端为会话状态着色（plain 默认 off，dashboard 和 fancy 默认 on）。",
+    "more": "另有 {} 个会话",
     "sort_help": ("配合 --tui 排序会话行（默认需要关注的会话优先，再按 ID 排序）。\n"
                   "    status-duration  按状态分组，需要关注的状态优先，组内持续时间从长到短。\n"
                   "    cwd              按完整工作目录排序。\n"

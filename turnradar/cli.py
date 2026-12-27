@@ -6,11 +6,15 @@ import sys
 from threading import Event
 
 from .dashboard import render as render_dashboard
-from .display import TUI_COLUMNS, TUI_SORTS, Terminal, catalog, help_text, render, sorted_snapshot
+from .display import TUI_COLUMNS, TUI_SORTS, Terminal, catalog, clip, help_text, render, sorted_snapshot
+from .fancy import render as render_fancy
 from .hook import configuration, home
 from .keyboard import quit_key, wait_for_refresh
 from .monitor import Collector, export
 from .web import Web
+
+
+TUI_STYLES = {"plain": render, "dashboard": render_dashboard, "fancy": render_fancy}
 
 
 class Options(argparse.ArgumentParser):
@@ -34,7 +38,7 @@ def parse(argv):
     parser.add_argument("--json-file", type=Path)
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--tui", action="store_true")
-    parser.add_argument("--tui-style", choices=("plain", "dashboard"))
+    parser.add_argument("--tui-style", choices=TUI_STYLES)
     parser.add_argument("--tui-columns")
     parser.add_argument("--tui-color", choices=("on", "off"))
     parser.add_argument("--tui-sort", choices=TUI_SORTS)
@@ -107,8 +111,9 @@ def run(args, t, stop, key_fd=None):
         if args.tui:
             phase = "tui_error"
             terminal = Terminal()
-            dashboard = args.tui_style == "dashboard"
-            render_tui = render_dashboard if dashboard else render
+            style = args.tui_style or "plain"
+            render_tui = TUI_STYLES[style]
+            dashboard = style != "plain"
             tui_text = t | {"exit": t["key_exit"]} if key_fd is not None else t
             color = terminal.tty and (args.tui_color == "on" if args.tui_color else dashboard)
             options = dict(show_cwd=terminal.tty, fields=args.tui_columns, color=color)
@@ -130,10 +135,14 @@ def run(args, t, stop, key_fd=None):
             if terminal:
                 phase = "tui_error"
                 view = sorted_snapshot(snapshot, args.tui_sort)
+                columns = terminal.columns
+                tui_messages = messages
+                if style == "fancy" and terminal.tty:
+                    tui_messages = [clip(message, columns) for message in messages]
                 if dashboard and terminal.tty:
-                    options["height"] = terminal.height - len(messages)
-                frame = render_tui(view, tui_text, web.url if web else None, terminal.columns, **options)
-                terminal.show("\n".join([*messages, frame]) if terminal.tty else frame)
+                    options["height"] = terminal.height - len(tui_messages)
+                frame = render_tui(view, tui_text, web.url if web else None, columns, **options)
+                terminal.show("\n".join([*tui_messages, frame]) if terminal.tty else frame)
             first = False
             wait_for_refresh(stop, args.interval, key_fd)
     except (OSError, UnicodeError) as error:
