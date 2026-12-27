@@ -109,6 +109,7 @@ def run(args, t, stop):
             dashboard = args.tui_style == "dashboard"
             render_tui = render_dashboard if dashboard else render
             color = terminal.tty and (args.tui_color == "on" if args.tui_color else dashboard)
+            options = dict(show_cwd=terminal.tty, fields=args.tui_columns, color=color)
         first = True
         while not stop.is_set():
             phase = "scan_error"
@@ -127,8 +128,9 @@ def run(args, t, stop):
             if terminal:
                 phase = "tui_error"
                 view = sorted_snapshot(snapshot, args.tui_sort)
-                frame = render_tui(view, t, web.url if web else None, terminal.columns,
-                                   show_cwd=terminal.tty, fields=args.tui_columns, color=color)
+                if dashboard and terminal.tty:
+                    options["height"] = terminal.height - len(messages)
+                frame = render_tui(view, t, web.url if web else None, terminal.columns, **options)
                 terminal.show("\n".join([*messages, frame]) if terminal.tty else frame)
             first = False
             stop.wait(args.interval)

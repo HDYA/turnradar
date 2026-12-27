@@ -8,7 +8,7 @@ MARKERS = {"waiting_permission": "◆", "waiting_input": "?", "error": "!",
            "working": "▶", "idle": "○", "unknown": "◌"}
 
 
-def header(snapshot, t, columns, color):
+def header(snapshot, t, columns, color, spare):
     counts = Counter(s.status for s in snapshot.sessions)
     attention = sum(counts[state] for state in ATTENTION)
     title = "╭─ TurnRadar"
@@ -23,11 +23,13 @@ def header(snapshot, t, columns, color):
     live = f"  /  {len(snapshot.sessions)} {t['sessions']}"
     if width(totals + live) <= columns:
         totals += live
-    yield clip(title, columns)
+    if spare is None or spare >= 3:
+        yield clip(title, columns)
     yield clip(totals, columns)
 
-    if columns < 5:
+    if columns < 5 or (spare is not None and spare < 5):
         return
+    legend = []
     line = []
     used = 2
     for state, marker in MARKERS.items():
@@ -36,21 +38,26 @@ def header(snapshot, t, columns, color):
         label = t["short_status"].get(state, (t[state],))[0]
         chip = clip(f"{marker} {counts[state]} {label}", columns - 2)
         if line and used + width(chip) > columns:
-            yield "│ " + "  ".join(line)
+            legend.append("│ " + "  ".join(line))
             line = []
             used = 2
         line.append(paint(chip, state) if color else chip)
         used += width(chip) + 2
     if line:
-        yield "│ " + "  ".join(line)
-    yield "├" + "─" * (columns - 1)
+        legend.append("│ " + "  ".join(line))
+    # Reserve the title, totals, divider and column headings before expanding the legend.
+    if spare is None or len(legend) + 4 <= spare:
+        yield from legend
+        yield "├" + "─" * (columns - 1)
 
 
-def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, color=False):
+def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, color=False, height=None):
     size = columns or 80
-    lines = list(header(snapshot, t, size, color))
-    if url:
-        lines.extend(url_lines(url, columns))
+    address = list(url_lines(url, columns)) if url else []
+    room = None if height is None else height - len(address)
+    spare = None if room is None else room - max(1, len(snapshot.sessions))
+    lines = list(header(snapshot, t, size, color, spare)) if room is None or room > 1 else []
+    lines.extend(address)
     if not snapshot.sessions:
         lines.append(clip(t["empty"], size))
     else:
@@ -60,7 +67,7 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, c
         available = None if columns is None else columns - indent
         table = table_lines(snapshot, t, available, show_cwd, fields, color)
         heading = next(table)
-        if heading:
+        if heading and (spare is None or spare >= 2):
             lines.append(rail + " " + gap + heading)
         for session, row in zip(snapshot.sessions, table, strict=True):
             marker = MARKERS[session.status]

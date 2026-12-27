@@ -1,6 +1,8 @@
 from contextlib import redirect_stdout
 import io
+import os
 import re
+from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 
@@ -42,6 +44,22 @@ class DashboardTests(unittest.TestCase):
                     self.assertEqual(len(markers), 6)
                     self.assertEqual(len(colors), 6)
 
+    def test_short_terminal_keeps_session_rows_ahead_of_the_legend(self):
+        for lang in ("en", "zh-CN"):
+            console = io.StringIO()
+            console.isatty = lambda: True
+            with self.subTest(lang=lang), redirect_stdout(console), \
+                    patch.dict(os.environ, COLUMNS="20", LINES="10"), \
+                    patch("turnradar.cli.Collector.collect", return_value=SNAP):
+                stop = Event()
+                stop.wait = lambda _: stop.set()
+                args = parse(["--tui", "--tui-style=dashboard", "--tui-color=off"])
+                self.assertEqual(run(args, catalog(lang), stop), 0)
+                frame = console.getvalue()
+                self.assertIn(f"3 {catalog(lang)['attention']}", frame)
+                for session in SNAP.sessions:
+                    self.assertIn(session.id[:8], frame)
+
     def test_dashboard_refresh_with_hidden_fields_and_sort(self):
         first = Snapshot(SNAP.updated_at, (SNAP.sessions[3], SNAP.sessions[0]))
         second = Snapshot(SNAP.updated_at, (SNAP.sessions[3],))
@@ -53,6 +71,7 @@ class DashboardTests(unittest.TestCase):
                     patch("turnradar.cli.Web") as web:
                 terminal.return_value.tty = tty
                 terminal.return_value.columns = 48 if tty else None
+                terminal.return_value.height = 24 if tty else None
                 web.return_value.url = "http://127.0.0.1:43210/"
                 stop = Mock()
                 stop.is_set.side_effect = [False, False, True]

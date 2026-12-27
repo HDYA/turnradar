@@ -333,10 +333,13 @@ class Terminal:
     def columns(self):
         return shutil.get_terminal_size().columns if self.tty else None
 
+    @property
+    def height(self):
+        return shutil.get_terminal_size().lines if self.tty else None
+
     def show(self, content):
         if self.tty:
-            height = shutil.get_terminal_size().lines
-            content = "\n".join(content.splitlines()[:height])
+            content = "\n".join(content.splitlines()[:self.height])
             print("\033[H\033[2J" + content, end="", flush=True)
         else:
             print(content, flush=True)
