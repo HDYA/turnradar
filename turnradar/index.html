@@ -13,16 +13,26 @@
   svg { width:36px; height:36px; color:var(--mint); }
   #signal { color:var(--muted); font-size:.9rem; }
   #signal.live { color:var(--mint); }
-  #language { background:#1b2534; color:inherit; border:1px solid var(--edge); border-radius:8px;
-              padding:8px 10px; min-height:40px; font:inherit; font-size:.9rem; cursor:pointer; }
-  #language:hover, #language:focus-visible { border-color:var(--mint); }
+  #language, #settings, #done {
+    background:#1b2534; color:inherit; border:1px solid var(--edge); border-radius:8px;
+    padding:8px 12px; min-height:40px; font:inherit; font-size:.9rem; cursor:pointer;
+  }
+  :is(#language, #settings, #done):is(:hover, :focus-visible) { border-color:var(--mint); }
+  dialog { width:min(18rem,80vw); box-sizing:border-box; border:1px solid var(--edge);
+           border-radius:16px; padding:22px; color:inherit; background:#171f2c; }
+  dialog::backdrop { background:#080c14b3; }
+  dialog h2 { font-size:1.1rem; margin:0 0 12px; }
+  dialog label { display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer; }
+  dialog input { margin:0; width:18px; height:18px; accent-color:var(--mint); }
+  #done { display:block; margin:16px 0 0 auto; color:var(--mint); }
   #signal.disconnected, #notices { color:#ffd18c; }
   #notices { white-space:pre-line; }
   .summary { margin:40px 0 20px; gap:32px; color:var(--muted); }
   strong { font-size:2.1rem; font-weight:550; color:#eaf1ff; padding-right:8px; }
   #attention { color:#ffca80; }
   section { border:1px solid var(--edge); background:#171f2c; border-radius:16px; overflow:hidden; }
-  .row { display:grid; grid-template-columns:minmax(0,2fr) 1.5fr 1fr minmax(0,1.1fr);
+  .row { display:grid; grid-template-columns:minmax(0,2fr) 1.5fr;
+         grid-auto-flow:column; grid-auto-columns:1fr minmax(0,1.1fr);
          gap:18px; align-items:baseline; padding:18px 22px; border-top:1px solid var(--edge); }
   .row:first-child { border:none; }
   .row > * { overflow-wrap:anywhere; unicode-bidi:plaintext; }
@@ -44,8 +54,9 @@
   footer { margin-top:18px; font-variant-numeric:tabular-nums; }
   @media(max-width:660px) {
     #head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 12px; }
-    .row { grid-template-columns:minmax(0,1fr) 1fr; gap:10px; padding:16px; }
+    .row { grid-auto-flow:row; grid-template-columns:minmax(0,1fr) 1fr; gap:10px; padding:16px; }
     .row > :nth-child(even) { justify-self:end; text-align:right; }
+    .row > :nth-child(3):last-child { grid-column:1 / -1; }
     .summary { margin-top:22px; gap:18px; }
   }
 </style>
@@ -60,8 +71,17 @@
       <option value="en" lang="en">English</option>
       <option value="zh-CN" lang="zh-CN">简体中文</option>
     </select>
+    <button id="settings" type="button" aria-haspopup="dialog" aria-controls="preferences"></button>
   </div>
 </header>
+<dialog id="preferences" aria-labelledby="columns">
+  <form method="dialog" autocomplete="off">
+    <h2 id="columns"></h2>
+    <label><input id="show-duration" type="checkbox"><span id="durationLabel"></span></label>
+    <label><input id="show-pane" type="checkbox"><span id="paneLabel"></span></label>
+    <button id="done"></button>
+  </form>
+</dialog>
 <main>
   <div class="summary">
     <div><strong id="attention">—</strong><span id="attentionLabel"></span></div>
@@ -90,6 +110,7 @@
   }
   const collator = new Intl.Collator("@LANG@", {numeric:true});
   const headers = new Map();
+  const optional = ["duration", "pane"];
   let current, sortKey, descending;
   function sortValue(row) {
     if (sortKey === "duration") return row.status_since ? -Date.parse(row.status_since) : null;
@@ -111,7 +132,7 @@
       node.ariaLabel = active ? t[field] + ", " + (descending ? t.descending : t.ascending) : t[field];
     }
   }
-  for (const key of ["name", "status", "duration", "pane"]) {
+  for (const key of ["name", "status", ...optional]) {
     const button = text("button", "");
     button.type = "button";
     button.onclick = () => {
@@ -123,11 +144,25 @@
     headers.set(key, button);
     el("head").append(button);
   }
+  el("settings").onclick = () => el("preferences").showModal();
+  for (const key of optional) {
+    const input = el("show-" + key);
+    const preference = "turnradar.show." + key;
+    input.checked = true;
+    try { input.checked = sessionStorage.getItem(preference) !== "false"; } catch {}
+    headers.get(key).hidden = !input.checked;
+    input.onchange = () => {
+      headers.get(key).hidden = !input.checked;
+      if (current) render(current);
+      try { sessionStorage.setItem(preference, String(input.checked)); } catch {}
+    };
+  }
   function setLanguage(code) {
     language.value = document.documentElement.lang = code;
     t = languages[code];
     updateHeaders();
-    for (const key of ["attention", "sessions"]) el(key + "Label").textContent = t[key];
+    for (const key of ["attention", "sessions", ...optional]) el(key + "Label").textContent = t[key];
+    for (const key of ["settings", "columns", "done"]) el(key).textContent = t[key];
     el("empty").textContent = t.empty;
     el("signal").textContent = t[el("signal").className || "connecting"];
     if (current) render(current);
@@ -151,9 +186,12 @@
       id.title = row.id;
       name.append(id);
       const label = t[row.status] + (row.evidence ? " · " + t[row.evidence] : "");
-      const duration = row.elapsed ? row.elapsed[0] + t[row.elapsed[1]] : "—";
-      item.append(name, text("span", label, "badge " + row.status),
-                  text("span", duration), text("span", row.pane, "pane"));
+      item.append(name, text("span", label, "badge " + row.status));
+      if (!headers.get("duration").hidden) {
+        const duration = row.elapsed ? row.elapsed[0] + t[row.elapsed[1]] : "—";
+        item.append(text("span", duration));
+      }
+      if (!headers.get("pane").hidden) item.append(text("span", row.pane, "pane"));
       return item;
     });
     el("list").replaceChildren(...nodes);
