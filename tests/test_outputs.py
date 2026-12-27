@@ -173,11 +173,16 @@ class OutputTests(unittest.TestCase):
         for lang in ("en", "zh-CN"):
             text = render(Snapshot(SNAP.updated_at, sessions), catalog(lang), columns=32,
                           fields=("name", "cwd", "tmux"))
-            for row, session in zip(text.splitlines()[2:], sessions):
+            for session, row in zip(sessions, text.splitlines()[2:], strict=True):
                 self.assertIn("Review", row)
                 self.assertIn("project", row)
                 self.assertTrue(row.endswith(session.tmux.pane))
                 self.assertLessEqual(width(row), 32)
+        exact = render(Snapshot(SNAP.updated_at, sessions), catalog("en"), columns=24,
+                       fields=("id", "name", "tmux"))
+        for session, row in zip(sessions, exact.splitlines()[2:], strict=True):
+            self.assertEqual(row.split(), [session.id[:8], "Review", session.tmux.pane])
+            self.assertLessEqual(width(row), 24)
 
     def test_selected_columns_reuse_space_and_distinguish_waits(self):
         sessions = tuple(Session(f"{i:08x}" + SNAP.sessions[0].id[8:], "Build", status, None,

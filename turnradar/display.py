@@ -193,12 +193,15 @@ def table_widths(table, columns, t, *, automatic):
     if not automatic and "status" in sizes and overflow() > 0:
         sizes["status"] = compact_waits(min(columns, 6))
     if "tmux" in sizes and overflow() > 0:
-        # Reserve the ellipsis and the complete pane ID, not just its last digits.
-        minimum = max(len(row["pane_id"]) + 1 for row in table[1:])
+        # At the minimum width show the pane ID alone, without an ellipsis.
+        minimum = max(len(row["pane_id"]) for row in table[1:])
         sizes["tmux"] = max(width(t["pane"]), minimum, sizes["tmux"] - overflow())
         cwd_savings = max(0, sizes.get("cwd", 0) - width(t["dir"]))
         if len(sizes) > 1 and overflow() > cwd_savings:
             del sizes["tmux"]
+        elif sizes["tmux"] == minimum:
+            for row in table[1:]:
+                row["tmux"] = row["pane_id"] or "—"
     if "cwd" in sizes and overflow() > 0:
         sizes["cwd"] -= overflow()
         if sizes["cwd"] < width(t["dir"]) and len(sizes) > 1:
@@ -239,7 +242,7 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None):
             table.append({"id": row["short"], "state": row["status"], "status": row["label"],
                           "duration": row["duration"],
                           "name": plain(row["name"]), "tmux": plain(row["pane"]),
-                          "pane_id": session.tmux.pane if session.tmux else "",
+                          "pane_id": plain(session.tmux.pane) if session.tmux else "",
                           "cwd": plain(session.cwd or "—") if show_cwd else ""})
         widths = table_widths(table, columns, t, automatic=fields is None)
         for row in table:
