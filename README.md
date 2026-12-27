@@ -186,13 +186,15 @@ JSON、终端和网页共享同一快照。网页轮询（按毫秒取整）和�
 
 ### Web preferences
 
-Choose **Settings → View → Fancy tiles** for one card per session. Each card
-shows a status symbol, session name and short ID. Set **Max tiles per row**
+Under **Settings → View**, choose **Tile** for the original compact cards or
+**Large Tile** for a large status icon beside a larger session name, like the
+terminal dashboard. Saved **Fancy tiles** preferences open in **Tile**.
+Both layouts show one card per session with its short ID. Set **Max tiles per row**
 to a positive integer or leave it blank for automatic layout. Narrow windows
 fit fewer tiles, and short windows use more compact cards. Use the sort buttons
 above the cards just like table headers. No terminal flags are needed.
 
-Use **English / 简体中文** to switch languages. In either view, **Settings**
+Use **English / 简体中文** to switch languages. In all three views, **Settings**
 can hide **Time in state** and **Pane** without changing the sort or removing
 data from the browser response. **Restore defaults** returns to the table,
 automatic tile layout, both fields, `--lang` and the server's order (including `--sort`).
@@ -206,11 +208,12 @@ reuse the same browser address **and port**. A different hostname, IP address
 or browser profile has separate preferences. With both stores blocked, changes
 last only for the current page.
 
-打开 **设置 → 视图 → Fancy 卡片**，每个会话一张卡片，显示状态符号、会话名和短 ID。
+在 **设置 → 视图** 中选择 **卡片**，或切换到 **大卡片**，像终端一样用大状态图标和大字号突出会话名。
+原先选择 **Fancy 卡片** 的浏览器会自动沿用普通 **卡片**。两种布局都按会话显示卡片和短 ID。
 **每行最多卡片数** 填正整数，留空自动排列。窗口变窄时自动减列，高度不足时压缩间距。
 卡片上方的排序按钮与表格列头用法相同，无需添加启动参数。
 
-通过网页顶部的 **English / 简体中文** 切换语言。两种视图均可在 **设置** 中显示或隐藏
+通过网页顶部的 **English / 简体中文** 切换语言。三种视图均可在 **设置** 中显示或隐藏
 **持续时间** 和 **窗格**。隐藏列不会改变排序或减少发送到浏览器的数据。
 **恢复默认** 会切回表格，清空卡片列数限制，显示两个可选字段，并恢复 `--lang` 和服务端顺序（包括 `--sort`）。
 

@@ -42,29 +42,40 @@ class FancyTests(unittest.TestCase):
                 const tops = tiles.map(tile => tile.getBoundingClientRect().top);
                 return tops.filter(y => y === tops[0]).length;
               });
+              const sizes = () => page.locator("article.working").evaluate(tile =>
+                [".marker", "h2"].map(selector => parseFloat(getComputedStyle(tile.querySelector(selector)).fontSize)));
               await page.goto(process.argv[2]);
-              await page.waitForSelector("#list .row");
+              await page.evaluate(() => localStorage.setItem("turnradar.web.v1", JSON.stringify({layout:"fancy"})));
+              await page.reload();
+              await page.waitForSelector("#list > *");
+              assert.equal(await page.inputValue("#layout"), "tile");
+              assert.ok(await across() > 2);
               await page.click("#head button:first-child");
               await page.click("#head button:first-child");
               const order = await ids();
               await page.click("#settings");
-              await page.selectOption("#layout", "fancy");
-              assert.ok(await across() > 2);
               await page.fill("#limit", "2");
               await page.uncheck("#show-pane");
+              const [marker, name] = await sizes();
+              await page.selectOption("#layout", {label:"Large Tile"});
+              const [largeMarker, largeName] = await sizes();
+              assert.ok(largeMarker > marker && largeName > name);
               await page.click("#done");
               assert.equal(await across(), 2);
               await page.reload();
               await page.waitForSelector("#list article");
+              assert.deepEqual(await sizes(), [largeMarker, largeName]);
               assert.deepEqual(await ids(), order);
               assert.equal(await across(), 2);
               assert.equal(await page.locator("#list .pane").count(), 0);
               await page.setViewportSize({width:320, height:640});
               await page.selectOption("#language", "zh-CN");
+              assert.equal(await page.locator("#layout option:checked").textContent(), "大卡片");
               assert.equal(await across(), 1);
               assert.match(await page.locator(".working").innerText(), /工作中/);
               await page.click("#head button:first-child");
-              assert.deepEqual(await ids(), order.reverse());
+              const ascending = [...order].reverse();
+              assert.deepEqual(await ids(), ascending);
               await page.click("#settings");
               await page.fill("#limit", "");
               await page.check("#show-pane");
@@ -74,8 +85,11 @@ class FancyTests(unittest.TestCase):
               await page.setViewportSize({width:1280, height:800});
               assert.ok(await across() > 2);
               await page.click("#settings");
+              await page.selectOption("#layout", {label:"卡片"});
+              assert.deepEqual(await ids(), ascending);
               await page.click("#reset");
               assert.equal(await page.locator("#list .row").count(), order.length);
+              assert.ok(await page.isHidden("#limit"));
             } finally { await browser.close(); }
           })();
         """
