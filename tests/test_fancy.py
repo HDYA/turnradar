@@ -2,6 +2,7 @@ from contextlib import redirect_stderr, redirect_stdout
 import io
 import os
 import re
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, PropertyMock, patch
@@ -12,6 +13,7 @@ from turnradar.display import catalog, width
 from turnradar.fancy import render
 from turnradar.lettering import lettering
 from turnradar.monitor import Session, Snapshot
+from turnradar.web import Web
 
 
 STATES = ("waiting_permission", "waiting_input", "error", "working", "idle", "unknown")
@@ -23,6 +25,62 @@ SNAP = Snapshot("2026-12-01T10:04:30.000Z", tuple(
 
 
 class FancyTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright tile test")
+    def test_web_tiles_resize_and_remember_layout_without_changing_sort(self):
+        web = Web("en", catalog("en"))
+        self.addCleanup(web.close)
+        web.publish(SNAP, SNAP.encode())
+        script = """
+          const {chromium} = require("playwright");
+          const assert = require("node:assert/strict");
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage({viewport:{width:1280, height:800}});
+              const ids = () => page.locator("#list small").allTextContents();
+              const across = () => page.locator("#list article").evaluateAll(tiles => {
+                const tops = tiles.map(tile => tile.getBoundingClientRect().top);
+                return tops.filter(y => y === tops[0]).length;
+              });
+              await page.goto(process.argv[2]);
+              await page.waitForSelector("#list .row");
+              await page.click("#head button:first-child");
+              await page.click("#head button:first-child");
+              const order = await ids();
+              await page.click("#settings");
+              await page.selectOption("#layout", "fancy");
+              assert.ok(await across() > 2);
+              await page.fill("#limit", "2");
+              await page.uncheck("#show-pane");
+              await page.click("#done");
+              assert.equal(await across(), 2);
+              await page.reload();
+              await page.waitForSelector("#list article");
+              assert.deepEqual(await ids(), order);
+              assert.equal(await across(), 2);
+              assert.equal(await page.locator("#list .pane").count(), 0);
+              await page.setViewportSize({width:320, height:640});
+              await page.selectOption("#language", "zh-CN");
+              assert.equal(await across(), 1);
+              assert.match(await page.locator(".working").innerText(), /工作中/);
+              await page.click("#head button:first-child");
+              assert.deepEqual(await ids(), order.reverse());
+              await page.click("#settings");
+              await page.fill("#limit", "");
+              await page.check("#show-pane");
+              await page.click("#done");
+              assert.ok(await page.locator(".pane").count() > 0);
+              assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+              await page.setViewportSize({width:1280, height:800});
+              assert.ok(await across() > 2);
+              await page.click("#settings");
+              await page.click("#reset");
+              assert.equal(await page.locator("#list .row").count(), order.length);
+            } finally { await browser.close(); }
+          })();
+        """
+        subprocess.run(["node", "-", web.url], input=script, text=True, check=True, timeout=20)
+
     def test_grid_columns_require_fancy_and_a_positive_count(self):
         for flags in (["--tui"], ["--web"], ["--tui", "--tui-style=dashboard"],
                       ["--tui", "--tui-style=plain"], ["--tui-style=fancy"]):

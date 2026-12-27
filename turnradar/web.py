@@ -4,13 +4,14 @@ from pathlib import Path
 import re
 from threading import Thread
 
+from .dashboard import MARKERS
 from .display import STATUS_ORDER, catalog, rows
 from .monitor import ATTENTION
 
 
 WEB_MESSAGES = (
     "attention", "sessions", "name", "status", "duration", "pane", "ascending", "descending",
-    "settings", "columns", "reset", "done",
+    "settings", "layout", "table", "fancy", "per_row", "automatic", "columns", "sort_by", "reset", "done",
     "empty", "hint", "demo_hint", "connecting", "live", "disconnected", "updated",
     "days", "hours", "minutes", "seconds", *STATUS_ORDER,
     "no_events", "no_activity", "events_unavailable", "turn_stopped", "background_ended", "shells_gone",
@@ -62,6 +63,7 @@ class Web:
             labels = catalog(code)
             messages[code] = {key: labels[key] for key in WEB_MESSAGES}
         template = template.replace("@STATUS_ORDER@", json.dumps(STATUS_ORDER))
+        template = template.replace("@MARKERS@", json.dumps(MARKERS))
         template = template.replace("@INTERVAL_MS@", str(round(interval * 1000)))
         self.page = template.replace("@LANG@", lang).replace(
             "@MESSAGES@", json.dumps(messages, ensure_ascii=False)).encode()
