@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 from threading import Thread
 
-from .display import rows
+from .display import STATUS_ORDER, rows
 from .monitor import ATTENTION
 
 
@@ -47,6 +47,7 @@ class Web:
         self.t = t
         template = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
         messages = {k: v for k, v in t.items() if k not in ("cwd", "dir", "time", "short_status")}
+        messages["status_order"] = STATUS_ORDER
         template = template.replace("@INTERVAL_MS@", str(round(interval * 1000)))
         self.page = template.replace("@LANG@", lang).replace(
             "@MESSAGES@", json.dumps(messages, ensure_ascii=False)).encode()

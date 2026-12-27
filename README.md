@@ -242,7 +242,7 @@ style option or use `--tui-style plain` for the original table.
 ```sh
 turnradar --tui --tui-style fancy
 turnradar --tui --tui-style fancy --tui-grid-columns 2 --interval 3
-turnradar --tui --tui-style fancy --tui-sort status-duration --interval 3 --lang zh-CN
+turnradar --tui --tui-style fancy --sort status-duration --interval 3 --lang zh-CN
 turnradar --tui --tui-style fancy --tui-columns status,name,cwd --tui-color off
 ```
 
@@ -310,13 +310,15 @@ TurnRadar，不影响 Copilot。重定向输入或输出时不监听 `q`。语�
 状态列隐藏时，改为首个非空白单元格着色。黄色表示等待授权，紫色表示等待回答，
 红色表示错误，绿色表示工作中，薄荷绿表示等待后台，青色表示空闲，灰色表示未知。重定向时不着色。
 
-### Sorting terminal rows
+### Sorting terminal and web rows
 
-Use `--tui-sort` with `--tui`. Omit it to keep attention first, then full ID
-within each group. For example, group sessions by project without showing paths:
+Use `--sort` with `--tui`, `--web`, or both. Omit it to keep attention first,
+then full ID within each group. For example:
 
 ```sh
-turnradar --tui --tui-sort cwd --tui-columns id,name
+turnradar --tui --sort cwd --tui-columns id,name
+turnradar --web --sort status-duration
+turnradar --tui --web --sort id
 ```
 
 - `status-duration`: group by status in this order: `waiting_permission`,
@@ -327,9 +329,16 @@ turnradar --tui --tui-sort cwd --tui-columns id,name
 
 Paths and IDs sort in ascending, case-sensitive order. The full ID breaks all
 ties. Sorting runs on each refresh, even if a column is hidden or shortened.
-It never adds a column or changes JSON or web order.
+Working directories are sorted on the server, never included in the web view.
+Neither `--json-file` nor `/sessions.json` changes order. Existing `--tui-sort`
+commands still sort only the terminal. Use one flag or the other, not both.
 
-`--tui-sort` 必须配合 `--tui` 使用。上例按项目排列会话而不显示路径。
+In the browser, click **Session**, **Status**, **Time in state** or **tmux**
+to sort that field. Click again to reverse the arrow. Durations start longest
+first; missing durations and panes stay last. Status uses the priority above.
+This choice survives live updates in that tab. Reload to restore server order.
+
+`--sort` 对 `--tui` 和 `--web` 同时生效，也可以只启用其中一种界面。
 省略排序选项时，默认需要关注的会话优先，两组内各按完整 ID 排序。
 
 - `status-duration`：依次按等待授权、等待回答、错误、工作中、等待后台、空闲、未知分组。
@@ -338,7 +347,12 @@ It never adds a column or changes JSON or web order.
 - `id`：按完整 Copilot 会话 ID 排序，不使用显示的短 ID。
 
 路径和 ID 区分大小写，按升序排列。并列时按完整 ID 排序。每次刷新都会排序，
-即使排序列被隐藏或缩短。排序不会额外显示列，也不改变 JSON 或网页中的顺序。
+即使排序列被隐藏或缩短。工作目录仅在服务端用于排序，不发送到网页。
+文件和 `/sessions.json` 顺序不变。旧选项 `--tui-sort` 仍只影响终端，不能与 `--sort` 同用。
+
+点击网页的会话、状态、持续时间或 tmux 列头即可按该列排序，再点一次反转方向。
+持续时间默认从长到短，未知时长和缺失的窗格始终排在最后。当前标签页自动更新时
+会保留选择，不影响其他设备；重新加载页面可恢复服务端顺序。
 
 ## Snapshot v1
 

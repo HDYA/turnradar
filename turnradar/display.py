@@ -30,7 +30,7 @@ def status_duration_key(session):
             datetime.fromisoformat(since.replace("Z", "+00:00")) if since else None, session.id)
 
 
-TUI_SORTS = {
+SORTS = {
     "status-duration": status_duration_key,
     "cwd": lambda s: (not s.cwd, s.cwd or "", s.id),
     "id": lambda s: s.id,
@@ -40,12 +40,12 @@ TUI_SORTS = {
 def sorted_snapshot(snapshot, mode):
     if mode is None:
         return snapshot
-    return replace(snapshot, sessions=tuple(sorted(snapshot.sessions, key=TUI_SORTS[mode])))
+    return replace(snapshot, sessions=tuple(sorted(snapshot.sessions, key=SORTS[mode])))
 
 
 EN = {
     "usage": ("Usage: turnradar [--demo] [--json-file PATH] [--tui [--tui-style MODE] [--tui-grid-columns N] "
-              "[--tui-columns LIST] [--tui-color on|off] [--tui-sort MODE]] "
+              "[--tui-columns LIST] [--tui-color on|off]] [--sort MODE | --tui-sort MODE] "
               "[--web [--web-port PORT] [--web-allow-host HOST]...] "
               "[--interval SECONDS] [--lang en|zh-CN]\n"
               "       turnradar [--copilot-home PATH]... [--discover-homes] (--list-homes | OUTPUTS)"),
@@ -68,7 +68,10 @@ EN = {
     "columns_help": "With --tui, list columns once each, in display order: " + ",".join(TUI_COLUMNS),
     "color_help": "With --tui, color states on interactive terminals only (plain: off, dashboard/fancy: on).",
     "more": "+{} more sessions",
-    "sort_help": ("With --tui, sort rows (default: attention first, then ID).\n"
+    "tui_sort_help": "Compatibility option for --tui only. Cannot combine with --sort.",
+    "ascending": "Ascending",
+    "descending": "Descending",
+    "sort_help": ("Sort --tui and --web rows (default: attention first, then ID).\n"
                   "    status-duration  Group by status, attention first; longest in state first.\n"
                   "    cwd              Sort by full working directory, missing directories last.\n"
                   "    id               Sort by full session ID.\n"
@@ -129,7 +132,7 @@ EN = {
 }
 ZH = {
     "usage": ("用法：turnradar [--demo] [--json-file PATH] [--tui [--tui-style MODE] [--tui-grid-columns N] "
-              "[--tui-columns LIST] [--tui-color on|off] [--tui-sort MODE]] "
+              "[--tui-columns LIST] [--tui-color on|off]] [--sort MODE | --tui-sort MODE] "
               "[--web [--web-port PORT] [--web-allow-host HOST]...] "
               "[--interval SECONDS] [--lang en|zh-CN]\n"
               "      turnradar [--copilot-home PATH]... [--discover-homes] (--list-homes | 输出选项)"),
@@ -151,7 +154,10 @@ ZH = {
     "columns_help": "配合 --tui，按显示顺序选择列，不可重复：" + ",".join(TUI_COLUMNS),
     "color_help": "配合 --tui，仅在交互式终端为会话状态着色（plain 默认 off，dashboard 和 fancy 默认 on）。",
     "more": "另有 {} 个会话",
-    "sort_help": ("配合 --tui 排序会话行（默认需要关注的会话优先，再按 ID 排序）。\n"
+    "tui_sort_help": "兼容旧命令，仅对 --tui 生效。不可与 --sort 同用。",
+    "ascending": "升序",
+    "descending": "降序",
+    "sort_help": ("为 --tui 和 --web 排序（默认需要关注的会话优先，再按 ID 排序）。\n"
                   "    status-duration  按状态分组，需要关注的状态优先，组内持续时间从长到短。\n"
                   "    cwd              按完整工作目录排序。\n"
                   "    id               按完整会话 ID 排序。\n"
@@ -209,7 +215,8 @@ def help_text(t):
                ("--tui-style MODE", "style_help"),
                ("--tui-grid-columns N", "grid_help"),
                ("--tui-columns LIST", "columns_help"), ("--tui-color on|off", "color_help"),
-               ("--tui-sort MODE", "sort_help"), ("--web", "web_help"),
+               ("--sort MODE", "sort_help"), ("--tui-sort MODE", "tui_sort_help"),
+               ("--web", "web_help"),
                ("--web-port PORT", "web_port_help"), ("--web-allow-host HOST", "web_host_help"),
                ("--interval SECONDS", "interval_help"),
                ("--lang en|zh-CN", "lang_help"), ("--hook-config", "hook_help"),
@@ -251,6 +258,7 @@ def rows(snapshot, t):
         yield {
             "id": s.id, "short": ids[s.id], "name": s.name or "#" + ids[s.id],
             "status": s.status, "label": label,
+            "status_since": s.status_since,
             "duration": duration(s.status_since, snapshot.updated_at, t),
             "pane": f"{pane.session}:{pane.window} {pane.pane}" if pane else "—",
         }

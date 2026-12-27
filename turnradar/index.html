@@ -24,7 +24,11 @@
   .row:first-child { border:none; }
   .row > * { overflow-wrap:anywhere; unicode-bidi:plaintext; }
   #head, footer, #hint, small, .pane { font-size:.86rem; color:var(--muted); }
-  #head { background:#1b2534; padding-block:12px; }
+  #head { background:#1b2534; padding-block:6px; }
+  #head button { background:none; border:0; font:inherit; color:inherit; cursor:pointer;
+                 padding:8px 0; text-align:left; min-height:40px; }
+  #head button:hover, #head button:focus-visible, #head button.active { color:var(--mint); }
+  #head button.active { font-weight:600; }
   small { display:block; font-family:ui-monospace,monospace; margin-top:3px; }
   .badge { justify-self:start; font-size:.87rem; border-radius:8px; padding:5px 10px;
            color:#b9c6da; background:color-mix(in srgb,currentColor 10%,transparent); }
@@ -36,7 +40,7 @@
   #empty { text-align:center; padding:48px 0; color:var(--muted); }
   footer { margin-top:18px; font-variant-numeric:tabular-nums; }
   @media(max-width:660px) {
-    #head { display:none; }
+    #head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 12px; }
     .row { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; padding:16px; }
     .row > :nth-child(even) { justify-self:end; text-align:right; }
     .summary { margin-top:22px; gap:18px; }
@@ -72,7 +76,39 @@
     node.textContent = value;
     return node;
   }
-  for (const key of ["name", "status", "duration", "pane"]) el("head").append(text("span", t[key]));
+  const collator = new Intl.Collator("@LANG@", {numeric:true});
+  const headers = new Map();
+  let current, sortKey, descending;
+  function sortValue(row) {
+    if (sortKey === "duration") return row.status_since ? -Date.parse(row.status_since) : null;
+    if (sortKey === "status") return t.status_order.indexOf(row.status);
+    if (sortKey === "pane" && row.pane === "—") return null;
+    return row[sortKey];
+  }
+  function compare(a, b) {
+    const x = sortValue(a), y = sortValue(b);
+    if (x == null || y == null) return (x == null) - (y == null);
+    const order = typeof x === "number" ? x - y : collator.compare(x, y);
+    return descending ? -order : order;
+  }
+  for (const key of ["name", "status", "duration", "pane"]) {
+    const button = text("button", t[key] + " ↕");
+    button.type = "button";
+    button.ariaLabel = t[key];
+    button.onclick = () => {
+      descending = key === sortKey ? !descending : key === "duration";
+      sortKey = key;
+      for (const [field, node] of headers) {
+        const active = field === key;
+        node.className = active ? "active" : "";
+        node.textContent = t[field] + (active ? (descending ? " ↓" : " ↑") : " ↕");
+        node.ariaLabel = active ? t[field] + ", " + (descending ? t.descending : t.ascending) : t[field];
+      }
+      if (current) render(current);
+    };
+    headers.set(key, button);
+    el("head").append(button);
+  }
   for (const key of ["attention", "sessions"]) el(key + "Label").textContent = t[key];
   for (const key of ["empty", "hint"]) el(key).textContent = t[key];
   function signal(state) {
@@ -81,7 +117,9 @@
     el("signal").textContent = t[state];
   }
   function render(view) {
-    const nodes = view.rows.map(row => {
+    current = view;
+    const ordered = sortKey ? [...view.rows].sort(compare) : view.rows;
+    const nodes = ordered.map(row => {
       const item = text("div", "", "row");
       const name = text("div", row.name);
       const id = text("small", row.short);
