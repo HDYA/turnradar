@@ -186,13 +186,18 @@ JSON、终端和网页共享同一快照。网页轮询（按毫秒取整）和�
 
 ### Web preferences
 
-Use **English / 简体中文** in the page header to switch languages without
-restarting the monitor. Open **Settings** to show or hide **Time in state**
-and **Pane**. Hiding a column keeps the current sort and does not remove
-data from the browser response. **Settings → Restore defaults** shows both
-columns and restores `--lang` and the server's current order (including `--sort`).
+Choose **Settings → View → Fancy tiles** for one card per session. Each card
+shows a status symbol, session name and short ID. Set **Max tiles per row**
+to a positive integer or leave it blank for automatic layout. Narrow windows
+fit fewer tiles, and short windows use more compact cards. Use the sort buttons
+above the cards just like table headers. No terminal flags are needed.
 
-The browser remembers your language, column choices, sort field and direction
+Use **English / 简体中文** to switch languages. In either view, **Settings**
+can hide **Time in state** and **Pane** without changing the sort or removing
+data from the browser response. **Restore defaults** returns to the table,
+automatic tile layout, both fields, `--lang` and the server's order (including `--sort`).
+
+The browser remembers your layout, tile limit, language, fields and sort order
 for future visits. Already open tabs keep their view until reloaded. Preferences
 use `localStorage` and a one-year host-only cookie so changing just the SSH
 forwarding port works. Other services on that host can receive the cookie;
@@ -201,11 +206,15 @@ reuse the same browser address **and port**. A different hostname, IP address
 or browser profile has separate preferences. With both stores blocked, changes
 last only for the current page.
 
-通过网页顶部的 **English / 简体中文** 切换语言，在 **设置** 中显示或隐藏
-**持续时间** 和 **窗格**。隐藏列不会改变排序或减少发送到浏览器的数据。
-**设置 → 恢复默认** 会显示两列，并恢复 `--lang` 和服务端顺序（包括 `--sort`）。
+打开 **设置 → 视图 → Fancy 卡片**，每个会话一张卡片，显示状态符号、会话名和短 ID。
+**每行最多卡片数** 填正整数，留空自动排列。窗口变窄时自动减列，高度不足时压缩间距。
+卡片上方的排序按钮与表格列头用法相同，无需添加启动参数。
 
-浏览器会记住语言、列选择、排序字段和方向。已打开的其他标签页刷新后才会应用。
+通过网页顶部的 **English / 简体中文** 切换语言。两种视图均可在 **设置** 中显示或隐藏
+**持续时间** 和 **窗格**。隐藏列不会改变排序或减少发送到浏览器的数据。
+**恢复默认** 会切回表格，清空卡片列数限制，显示两个可选字段，并恢复 `--lang` 和服务端顺序（包括 `--sort`）。
+
+浏览器会记住视图、卡片列数上限、语言、字段选择、排序字段和方向。已打开的其他标签页刷新后才会应用。
 偏好保存在 `localStorage` 和有效期一年的主机 Cookie 中，仅改变 SSH 映射端口
 也能沿用。同一主机上的其他服务也可能收到该 Cookie，其中只有显示选项，没有会话数据。
 禁用 Cookie 时请复用相同的地址和端口。换主机名、IP 或浏览器配置文件后偏好独立；
@@ -525,8 +534,8 @@ It does not approve or answer the test dialogs.
 
 With Node.js, Playwright and its Chromium browser available, run
 `TURNRADAR_BROWSER_TESTS=1 python3 -m unittest discover -s tests`
-to also check narrow-screen status wrapping and restoring and resetting
-preferences across two loopback ports.
+to also check narrow-screen status wrapping, responsive tiles and restoring
+and resetting preferences across two loopback ports.
 
 **Initial version `d111b1a` · 2026-12-26 · Linux · Python 3.10.12 · GitHub Copilot CLI 1.0.129:** observed
 two pre-existing ACP sessions in one PID (`unknown`), a third named session in
