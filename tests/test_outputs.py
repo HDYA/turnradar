@@ -126,6 +126,79 @@ class OutputTests(unittest.TestCase):
                 with urlopen(web.url + "sessions.json", timeout=2) as response:
                     self.assertEqual(response.read(), empty.encode())
 
+    def test_tui_columns_select_and_order_only_terminal_fields(self):
+        session = Session(SNAP.sessions[0].id, "Build", "working", SNAP.sessions[0].status_since,
+                          Location("dev", "build", "%42"), cwd=CWD)
+        snap = Snapshot(SNAP.updated_at, (session,))
+        for fields, tty, expected in (
+                ("name,id,tmux", True, ["Build", "aa790327", "dev:build", "%42"]),
+                ("status,name,cwd", True, ["工作中", "Build", CWD]),
+                ("duration,name", True, ["2分", "Build"]),
+                ("cwd,tmux", True, [CWD, "dev:build", "%42"]),
+                ("name,cwd,tmux", False, ["Build", "dev:build", "%42"])):
+            with self.subTest(fields=fields, tty=tty), redirect_stdout(io.StringIO()), \
+                    patch("turnradar.cli.Web") as web, \
+                    patch("turnradar.cli.export") as writer, patch("turnradar.cli.Terminal") as terminal, \
+                    patch("turnradar.cli.Collector.collect", return_value=snap):
+                terminal.return_value.tty = tty
+                terminal.return_value.columns = 120
+                web.return_value.url = "http://127.0.0.1:1234/"
+                args = parse(["--tui", "--tui-columns", fields, "--web", "--json-file", "out"])
+                stop = Event()
+                stop.wait = lambda _: stop.set()
+                self.assertEqual(run(args, catalog("zh-CN"), stop), 0)
+                lines = terminal.return_value.show.call_args.args[0].splitlines()
+                self.assertEqual(lines[-1].split(), expected)
+                self.assertEqual("工作目录" in lines[-2], CWD in expected)
+                self.assertEqual("窗格" in lines[-2], "%42" in expected)
+                self.assertEqual(writer.call_args.args[1], snap.encode())
+                web.return_value.publish.assert_called_once_with(snap, snap.encode(), [])
+
+    def test_selected_columns_fit_when_optional_fields_are_omitted(self):
+        row = Session(SNAP.sessions[0].id, "编译", "waiting_input", None,
+                      Location("work" * 12, "test", "%42"), cwd="/example/" * 8 + "项目")
+        snap = Snapshot(SNAP.updated_at, (row,))
+        for spec, tail in (("name,cwd", "项目"), ("name,tmux", "%42"), ("tmux", "%42")):
+            with self.subTest(spec=spec):
+                args = parse(["--tui", "--tui-columns", spec])
+                text = render(snap, catalog("en"), columns=24, fields=args.tui_columns)
+                self.assertTrue(all(width(line) <= 24 for line in text.splitlines()))
+                self.assertTrue(text.splitlines()[-1].endswith(tail))
+                self.assertEqual("编译" in text, "name" in spec)
+
+    def test_selected_tmux_preserves_distinct_pane_ids_before_path_prefixes(self):
+        sessions = tuple(Session(f"{i:08x}" + SNAP.sessions[0].id[8:], "Review", "idle", None,
+                                 Location("desk", "repo", f"%{i}"), cwd="/example/work/project")
+                         for i in (1011, 2011))
+        for lang in ("en", "zh-CN"):
+            text = render(Snapshot(SNAP.updated_at, sessions), catalog(lang), columns=32,
+                          fields=("name", "cwd", "tmux"))
+            for session, row in zip(sessions, text.splitlines()[2:], strict=True):
+                self.assertIn("Review", row)
+                self.assertIn("project", row)
+                self.assertTrue(row.endswith(session.tmux.pane))
+                self.assertLessEqual(width(row), 32)
+        exact = render(Snapshot(SNAP.updated_at, sessions), catalog("en"), columns=24,
+                       fields=("id", "name", "tmux"))
+        for session, row in zip(sessions, exact.splitlines()[2:], strict=True):
+            self.assertEqual(row.split(), [session.id[:8], "Review", session.tmux.pane])
+            self.assertLessEqual(width(row), 24)
+
+    def test_selected_columns_reuse_space_and_distinguish_waits(self):
+        sessions = tuple(Session(f"{i:08x}" + SNAP.sessions[0].id[8:], "Build", status, None,
+                                 Location("dev", "test", f"%{i}"), cwd=path)
+                         for i, (status, path) in enumerate((
+                             ("waiting_permission", "/home/project"), ("waiting_input", "/home/object"))))
+        snap = Snapshot(SNAP.updated_at, sessions)
+        compact = render(snap, catalog("en"), columns=32, fields=("name", "status", "cwd"))
+        self.assertIn("/home/project", compact)
+        self.assertIn("Permit", compact)
+        narrow = render(snap, catalog("en"), columns=17, fields=("name", "cwd", "tmux"))
+        self.assertIn("…project", narrow)
+        self.assertIn("object", narrow)
+        tiny = render(snap, catalog("zh-CN"), columns=4, fields=("status",))
+        self.assertEqual(tiny.splitlines()[-2:], ["授权", "回答"])
+
     def test_tui_preserves_diagnostics_across_refresh_and_exit(self):
         def unavailable(root, warn, uncertain):
             warn("metadata")
@@ -152,6 +225,14 @@ class OutputTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertIn("Usage:", cli("--help").stdout)
             self.assertIn("用法", cli("--help", "--lang", "zh-CN").stdout)
+            self.assertIn("--tui-columns", cli("--help").stdout)
+            for fields in ("", "name,,cwd", "tmux,tmux", "name,unknown"):
+                bad = cli("--tui", "--tui-columns", fields, "--lang", "zh-CN")
+                self.assertEqual(bad.returncode, 2)
+                self.assertIn("--tui-columns", bad.stderr)
+                self.assertIn("参数无效", bad.stderr)
+            self.assertEqual(cli("--web", "--tui-columns=name,cwd").returncode, 2)
+            self.assertEqual(cli("--tui", "--tui-columns=cwd").returncode, 2)
             self.assertIn("参数无效", cli("--unknown", "--lang=zh-CN").stderr)
             failed = cli("--lang", "zh-CN", "--json-file", d)
             self.assertEqual(failed.returncode, 1)
