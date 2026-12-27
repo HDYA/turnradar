@@ -1,6 +1,7 @@
 from contextlib import redirect_stdout
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -148,3 +149,59 @@ class SortTests(unittest.TestCase):
             [["Session ↕", "Status ↕"], ["Charlie", "Working"]],
             [["Session ↕", "Status ↕", "Pane ↑"], ["Charlie", "Working", "dev:build %5"]],
         ])
+
+    @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright preferences test")
+    def test_restore_and_reset_preferences_across_ports(self):
+        urls = []
+        for lang in ("en", "zh-CN"):
+            web = Web(lang, catalog(lang))
+            self.addCleanup(web.close)
+            web.publish(SNAP, SNAP.encode())
+            urls.append(web.url)
+        script = """
+          const {chromium} = require("playwright");
+          const assert = require("node:assert/strict");
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const ctx = await browser.newContext();
+              const [a, b] = process.argv.slice(2);
+              async function visit(url) {
+                const page = await ctx.newPage();
+                await page.goto(url);
+                await page.waitForSelector("#list .row");
+                return page;
+              }
+              async function state(page) {
+                return page.evaluate(() => [
+                  document.documentElement.lang, document.querySelectorAll("#head button:not([hidden])").length,
+                  document.querySelector("#head .active")?.textContent,
+                  Array.from(document.querySelectorAll("#list small"), id => id.title[7]).join("")
+                ]);
+              }
+              const first = await visit(a);
+              await first.selectOption("#language", "zh-CN");
+              await first.click("#head button:first-child");
+              await first.click("#head button:first-child");
+              await first.click("#settings");
+              await first.uncheck("#show-pane");
+              await first.close();
+              await ctx.clearCookies();
+              const reopened = await visit(a);
+              assert.deepEqual(await state(reopened), ["zh-CN", 3, "会话 ↓", "2134"]);
+              await reopened.selectOption("#language", "en");
+              const other = await visit(b);
+              assert.deepEqual(await state(other), ["en", 3, "Session ↓", "2134"]);
+              await other.selectOption("#language", "zh-CN");
+              await other.click("#settings");
+              await other.uncheck("#show-duration");
+              const again = await visit(a);
+              assert.deepEqual(await state(again), ["zh-CN", 2, "会话 ↓", "2134"]);
+              await again.click("#settings");
+              await again.click("#reset");
+              assert.deepEqual(await state(again), ["en", 4, undefined, "2413"]);
+              assert.deepEqual(await state(await visit(b)), ["zh-CN", 4, undefined, "2413"]);
+            } finally { await browser.close(); }
+          })();
+        """
+        subprocess.run(["node", "-", *urls], input=script, text=True, check=True, timeout=20)

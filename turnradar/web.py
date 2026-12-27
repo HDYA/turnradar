@@ -10,7 +10,7 @@ from .monitor import ATTENTION
 
 WEB_MESSAGES = (
     "attention", "sessions", "name", "status", "duration", "pane", "ascending", "descending",
-    "settings", "columns", "done",
+    "settings", "columns", "reset", "done",
     "empty", "hint", "demo_hint", "connecting", "live", "disconnected", "updated",
     "days", "hours", "minutes", "seconds", *STATUS_ORDER,
     "no_events", "no_activity", "events_unavailable", "turn_stopped", "background_ended", "shells_gone",

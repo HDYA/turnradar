@@ -13,18 +13,19 @@
   svg { width:36px; height:36px; color:var(--mint); }
   #signal { color:var(--muted); font-size:.9rem; }
   #signal.live { color:var(--mint); }
-  #language, #settings, #done {
+  #language, #settings, dialog button {
     background:#1b2534; color:inherit; border:1px solid var(--edge); border-radius:8px;
     padding:8px 12px; min-height:40px; font:inherit; font-size:.9rem; cursor:pointer;
   }
-  :is(#language, #settings, #done):is(:hover, :focus-visible) { border-color:var(--mint); }
-  dialog { width:min(18rem,80vw); box-sizing:border-box; border:1px solid var(--edge);
+  :is(#language, #settings, dialog button):is(:hover, :focus-visible) { border-color:var(--mint); }
+  dialog { width:min(20rem,90vw); box-sizing:border-box; border:1px solid var(--edge);
            border-radius:16px; padding:22px; color:inherit; background:#171f2c; }
   dialog::backdrop { background:#080c14b3; }
   dialog h2 { font-size:1.1rem; margin:0 0 12px; }
   dialog label { display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer; }
   dialog input { margin:0; width:18px; height:18px; accent-color:var(--mint); }
-  #done { display:block; margin:16px 0 0 auto; color:var(--mint); }
+  dialog .controls { margin-top:16px; }
+  #done { margin-left:auto; color:var(--mint); }
   #signal.disconnected, #notices { color:#ffd18c; }
   #notices { white-space:pre-line; }
   .summary { margin:40px 0 20px; gap:32px; color:var(--muted); }
@@ -83,7 +84,10 @@
     <h2 id="columns"></h2>
     <label><input id="show-duration" type="checkbox"><span id="durationLabel"></span></label>
     <label><input id="show-pane" type="checkbox"><span id="paneLabel"></span></label>
-    <button id="done"></button>
+    <div class="controls">
+      <button id="reset" type="button"></button>
+      <button id="done"></button>
+    </div>
   </form>
 </dialog>
 <main>
@@ -116,6 +120,46 @@
   const headers = new Map();
   const optional = ["duration", "pane"];
   let current, sortKey, descending;
+  const preferenceKey = "turnradar.web.v1";
+  function cachePreferences(prefs) {
+    try {
+      if (Object.keys(prefs).length) localStorage.setItem(preferenceKey, JSON.stringify(prefs));
+      else localStorage.removeItem(preferenceKey);
+    } catch {}
+  }
+  function readPreferences() {
+    // A host cookie follows SSH port changes. Prefer it over stale per-port copies.
+    const cookie = () => {
+      const prefix = preferenceKey + "=";
+      const pair = document.cookie.split(/;\s*/).find(s => s.startsWith(prefix));
+      return pair && decodeURIComponent(pair.slice(prefix.length));
+    };
+    for (const read of [cookie, () => localStorage.getItem(preferenceKey)]) {
+      try {
+        const saved = JSON.parse(read() || "null");
+        if (!saved || typeof saved !== "object" || Array.isArray(saved)) continue;
+        const prefs = {};
+        if (typeof saved.lang === "string" && Object.hasOwn(languages, saved.lang)) prefs.lang = saved.lang;
+        for (const key of optional) if (typeof saved[key] === "boolean") prefs[key] = saved[key];
+        if (headers.has(saved.sort) && typeof saved.descending === "boolean") {
+          prefs.sort = saved.sort;
+          prefs.descending = saved.descending;
+        }
+        if (Object.keys(saved).length && !Object.keys(prefs).length) continue;
+        return prefs;
+      } catch {}
+    }
+    return {};
+  }
+  function savePreferences(changes) {
+    const prefs = changes ? {...readPreferences(), ...changes} : {};
+    cachePreferences(prefs);
+    // An empty record also resets ports that still have a local copy.
+    try {
+      document.cookie = preferenceKey + "=" + encodeURIComponent(JSON.stringify(prefs)) +
+                        "; Path=/; Max-Age=31536000; SameSite=Strict";
+    } catch {}
+  }
   function sortValue(row) {
     if (sortKey === "duration") return row.status_since ? -Date.parse(row.status_since) : null;
     if (sortKey === "status") return statusOrder.indexOf(row.status);
@@ -144,6 +188,7 @@
       sortKey = key;
       updateHeaders();
       if (current) render(current);
+      savePreferences({sort:sortKey, descending});
     };
     headers.set(key, button);
     el("head").append(button);
@@ -151,29 +196,39 @@
   el("settings").onclick = () => el("preferences").showModal();
   for (const key of optional) {
     const input = el("show-" + key);
-    const preference = "turnradar.show." + key;
-    input.checked = true;
-    try { input.checked = sessionStorage.getItem(preference) !== "false"; } catch {}
-    headers.get(key).hidden = !input.checked;
     input.onchange = () => {
       headers.get(key).hidden = !input.checked;
       if (current) render(current);
-      try { sessionStorage.setItem(preference, String(input.checked)); } catch {}
+      savePreferences({[key]:input.checked});
     };
   }
+  function applyPreferences(prefs) {
+    sortKey = prefs.sort;
+    descending = prefs.descending;
+    for (const key of optional) {
+      const visible = prefs[key] ?? true;
+      el("show-" + key).checked = visible;
+      headers.get(key).hidden = !visible;
+    }
+    setLanguage(prefs.lang ?? "@LANG@");
+  }
+  el("reset").onclick = () => {
+    applyPreferences({});
+    savePreferences();
+  };
   function setLanguage(code) {
     language.value = document.documentElement.lang = code;
     t = languages[code];
     updateHeaders();
     for (const key of ["attention", "sessions", ...optional]) el(key + "Label").textContent = t[key];
-    for (const key of ["settings", "columns", "done"]) el(key).textContent = t[key];
+    for (const key of ["settings", "columns", "reset", "done"]) el(key).textContent = t[key];
     el("empty").textContent = t.empty;
     el("signal").textContent = t[el("signal").className || "connecting"];
     if (current) render(current);
   }
   language.onchange = () => {
     setLanguage(language.value);
-    try { sessionStorage.setItem("turnradar.lang", language.value); } catch {}
+    savePreferences({lang:language.value});
   };
   function signal(state) {
     if (el("signal").className === state) return;
@@ -234,9 +289,9 @@
       setTimeout(poll, intervalMs);
     }
   }
-  let saved;
-  try { saved = sessionStorage.getItem("turnradar.lang"); } catch {}
-  setLanguage(Object.hasOwn(languages, saved) ? saved : "@LANG@");
+  const initial = readPreferences();
+  cachePreferences(initial);
+  applyPreferences(initial);
   signal("connecting");
   poll();
 </script>
