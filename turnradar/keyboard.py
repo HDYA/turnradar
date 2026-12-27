@@ -1,5 +1,4 @@
 from contextlib import contextmanager
-import errno
 import os
 import select
 import sys
@@ -9,16 +8,15 @@ import time
 def foreground_tty():
     if not sys.stdin or not sys.stdin.isatty() or not sys.stdout.isatty():
         return None
-    fd = sys.stdin.fileno()
-    if not os.path.samestat(os.fstat(fd), os.fstat(sys.stdout.fileno())):
-        return None
     try:
+        fd = sys.stdin.fileno()
+        if not os.path.samestat(os.fstat(fd), os.fstat(sys.stdout.fileno())):
+            return None
         if os.tcgetpgrp(fd) != os.getpgrp():
             return None
-    except OSError as error:
-        # A standalone PTY may have no controlling process group.
-        if error.errno != errno.ENOTTY:
-            return None
+    except OSError:
+        # A detached process can inherit both streams without owning the terminal.
+        return None
     return fd
 
 

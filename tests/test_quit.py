@@ -22,9 +22,12 @@ class QuitTests(unittest.TestCase):
                 self.addCleanup(os.close, slave)
                 before = termios.tcgetattr(slave)
                 env = dict(os.environ, COPILOT_HOME=root, COLUMNS="100", LINES="24")
-                cmd = [sys.executable, "-B", "-m", "turnradar", "--tui", "--tui-style", style,
+                # Claim the slave as the child session's controlling terminal, as a shell does.
+                launch = ("import fcntl, runpy, termios; fcntl.ioctl(0, termios.TIOCSCTTY, 0); "
+                          "runpy.run_module('turnradar', run_name='__main__')")
+                cmd = [sys.executable, "-B", "-c", launch, "--tui", "--tui-style", style,
                        "--lang", lang, "--interval", "3600"]
-                with subprocess.Popen(cmd, stdin=slave, stdout=slave, env=env) as proc:
+                with subprocess.Popen(cmd, stdin=slave, stdout=slave, env=env, start_new_session=True) as proc:
                     try:
                         output = b""
                         deadline = time.monotonic() + 3
@@ -44,6 +47,16 @@ class QuitTests(unittest.TestCase):
                     finally:
                         if proc.poll() is None:
                             proc.send_signal(signal.SIGINT)
+
+    def test_detached_process_does_not_claim_an_inherited_terminal(self):
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        before = termios.tcgetattr(slave)
+        with os.fdopen(os.dup(slave), "r") as reader, os.fdopen(os.dup(slave), "w") as writer, \
+                patch("sys.stdin", reader), patch("sys.stdout", writer), quit_key(True) as fd:
+            self.assertIsNone(fd)
+            self.assertEqual(termios.tcgetattr(slave), before)
 
     def test_redirecting_either_stream_leaves_input_untouched(self):
         master, slave = pty.openpty()
