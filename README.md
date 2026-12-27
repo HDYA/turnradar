@@ -24,6 +24,27 @@ Alternatively, from the checkout use `python3 -m turnradar` instead of `turnrada
 in any command below, without installing anything. **Without hooks, verified
 sessions appear as `unknown`**, not idle. Enable hooks to see activity.
 
+### Present without showing live sessions
+
+```sh
+turnradar --demo
+turnradar --demo --tui-style fancy --tui-grid-columns 2 --interval 10 --lang zh-CN
+turnradar --demo --web
+```
+
+`--demo` uses six fictional sessions, one per status. Their names, IDs,
+directories and pane labels are built in. The clock and elapsed times advance,
+but no live sessions, hooks or tmux panes are queried. No Copilot installation
+is needed. The terminal and web page label the demo. With no output selected,
+`--demo` starts the TUI. Use `--tui` explicitly when combining it with `--web`
+or `--json-file PATH`. All outputs share the same synthetic snapshot, and
+the JSON format is unchanged. `--demo` cannot be combined with `--hook-config`.
+
+`--demo` 仅使用六个虚构会话，覆盖全部状态。名称、ID、目录和窗格均为预设值，
+时间会更新，不探测真实会话、钩子数据或 tmux 窗格，也不需要安装 Copilot。
+单独使用时启动终端界面。与网页或 JSON 文件同时演示终端时，请显式加 `--tui`。
+各输出共享同一份演示数据，JSON 格式不变。不能与 `--hook-config` 同用。
+
 ### Opt in to user-level hooks
 
 Use the same OS user and `COPILOT_HOME` for the monitor and Copilot. Run once
