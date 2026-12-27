@@ -5,6 +5,7 @@ import signal
 import sys
 from threading import Event
 
+from .dashboard import render as render_dashboard
 from .display import TUI_COLUMNS, TUI_SORTS, Terminal, catalog, help_text, render, sorted_snapshot
 from .hook import configuration, home
 from .monitor import Collector, export
@@ -23,12 +24,13 @@ def parse(argv):
     parser.add_argument("--json-file", type=Path)
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--tui", action="store_true")
+    parser.add_argument("--tui-style", choices=("plain", "dashboard"))
     parser.add_argument("--tui-columns")
     parser.add_argument("--tui-color", choices=("on", "off"))
     parser.add_argument("--tui-sort", choices=TUI_SORTS)
     parser.add_argument("--hook-config", action="store_true")
     args = parser.parse_args(argv)
-    if not args.tui and (args.tui_color is not None or args.tui_sort is not None):
+    if not args.tui and (args.tui_style or args.tui_color or args.tui_sort):
         raise ValueError
     if args.tui_columns is not None:
         fields = tuple(key.strip() for key in args.tui_columns.split(","))
@@ -95,6 +97,9 @@ def run(args, t, stop):
         if args.tui:
             phase = "tui_error"
             terminal = Terminal()
+            dashboard = args.tui_style == "dashboard"
+            render_tui = render_dashboard if dashboard else render
+            color = terminal.tty and (args.tui_color == "on" if args.tui_color else dashboard)
         first = True
         while not stop.is_set():
             phase = "scan_error"
@@ -113,9 +118,8 @@ def run(args, t, stop):
             if terminal:
                 phase = "tui_error"
                 view = sorted_snapshot(snapshot, args.tui_sort)
-                frame = render(view, t, web.url if web else None, terminal.columns,
-                               show_cwd=terminal.tty, fields=args.tui_columns,
-                               color=terminal.tty and args.tui_color == "on")
+                frame = render_tui(view, t, web.url if web else None, terminal.columns,
+                                   show_cwd=terminal.tty, fields=args.tui_columns, color=color)
                 terminal.show("\n".join([*messages, frame]) if terminal.tty else frame)
             first = False
             stop.wait(1)
@@ -149,6 +153,8 @@ def main():
             print(t["color_help"], file=sys.stderr)
         if any(arg.split("=", 1)[0] == "--tui-sort" for arg in argv):
             print(t["sort_help"], file=sys.stderr)
+        if any(arg.split("=", 1)[0] == "--tui-style" for arg in argv):
+            print(t["style_help"], file=sys.stderr)
         return 2
     t = catalog(args.lang)
     if args.help:

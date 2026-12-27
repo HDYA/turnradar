@@ -91,6 +91,27 @@ snapshot approximately once a second. **Ctrl+C** quits the monitor alone.
   On SSH, forward the printed port from your own computer if needed, e.g.
   `ssh -N -L 43123:127.0.0.1:43123 user@host` (replace both ports and the host).
 
+### Terminal dashboard
+
+```sh
+turnradar --tui --tui-style dashboard
+turnradar --tui --tui-style dashboard --tui-color off --tui-columns name,status --lang zh-CN
+```
+
+Use `--tui-style dashboard` for an attention count, a color-coded legend and
+a symbol beside each row. **◆** means a permission request, **?** a question
+and **!** a blocking error. **▶** means working, **○** idle and **◌** unknown.
+The symbols remain visible even when the status column is hidden. Column
+selection and row sorting work just as in the plain table. The dashboard uses
+color on interactive terminals unless you pass `--tui-color off`. Omit the
+style option or use `--tui-style plain` for the original table.
+
+`--tui --tui-style dashboard` 在顶部汇总需要关注的会话和各状态数量。
+**◆** 等待授权、**?** 等待回答、**!** 错误、**▶** 工作中、**○** 空闲、
+**◌** 未知。隐藏状态列后仍可通过符号辨认状态。选列和排序与普通表格一致。
+交互式终端默认使用彩色；加 `--tui-color off` 可关闭颜色。
+省略样式选项或指定 `--tui-style plain` 即使用原来的表格。
+
 ### Choosing terminal columns
 
 Use `--tui-columns` with `--tui` to select and order columns. Choose any
