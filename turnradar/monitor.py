@@ -26,6 +26,7 @@ class Session:
     status_since: str | None
     tmux: Location | None = None
     cwd: str | None = field(default=None, repr=False)
+    evidence: str | None = None
 
     def data(self):
         row = {"id": self.id, "name": self.name, "status": self.status,
@@ -75,11 +76,14 @@ def valid_event(event):
 
 def reduce_events(events, lock_since=None, *, live=None):
     status, since, pane = "unknown", None, ""
+    if events is None:
+        return status, since, pane, "events_unavailable"
     blocked = False
     waits = {}
     background = {}
     # Replay in event time, not the order in which asynchronous hooks acquired SQLite.
     events = sorted(events, key=lambda e: (e.at, ORDER.index(e.kind), e.ref))
+    evidence = "no_activity" if events else "no_events"
     prompts = {e.at for e in events if e.kind == "prompt"}
     # Old hooks wrote shell starts with a progress row in the same transaction.
     # Only use a one-to-one match for the legacy format.
@@ -139,10 +143,15 @@ def reduce_events(events, lock_since=None, *, live=None):
                 new = "error" if blocked else "working"
         if new != status:
             status, since = new, None if new == "unknown" else iso(event.at)
+            evidence = None
+            if status == "idle":
+                evidence = "turn_stopped" if kind == "stop" else "background_ended"
+            elif status == "unknown":
+                evidence = "no_activity"
     if status == "waiting_background" and live and all(background.values()) and shells_gone(live):
         # Absence proves neither success nor the time of completion.
-        return "idle", None, pane
-    return status, since, pane
+        return "idle", None, pane, "shells_gone"
+    return status, since, pane, evidence
 
 
 class Collector:
@@ -166,7 +175,7 @@ class Collector:
             event = Event(*row)
             if not valid_event(event):
                 self.warn("handoff")
-                return []
+                return None
             events.append(event)
         return events
 
@@ -226,7 +235,7 @@ class Collector:
 
     def _events(self, live, now, uncertain):
         if not (self.root / "turnradar").exists():
-            return {}
+            return {s.sid: [] for s in live}
         for session in live:
             self.absent_since.pop(session.sid, None)
         for sid in uncertain:
@@ -260,13 +269,14 @@ class Collector:
         sessions = []
         panes = {}
         for candidate in live:
-            status, since, pane = reduce_events(events.get(candidate.sid, ()), candidate.since,
-                                               live=None if candidate.sid in uncertain else candidate)
+            status, since, pane, evidence = reduce_events(
+                events.get(candidate.sid), candidate.since,
+                live=None if candidate.sid in uncertain else candidate)
             if status == "ended":
                 continue
             if pane and pane not in panes:
                 panes[pane] = location(pane)
             sessions.append(Session(candidate.sid, candidate.name, status, since, panes.get(pane),
-                                    cwd=candidate.cwd))
+                                    cwd=candidate.cwd, evidence=evidence))
         sessions.sort(key=lambda s: (s.status not in ATTENTION, s.id))
         return Snapshot(iso(now), tuple(sessions))

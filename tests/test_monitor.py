@@ -11,8 +11,9 @@ import time
 import unittest
 from unittest.mock import patch
 
+from turnradar import dashboard, fancy
 from turnradar.discovery import Location, discover, location, owned_file
-from turnradar.display import catalog, render
+from turnradar.display import catalog, render, rows
 from turnradar.hook import background, configuration, connect, normalize, record
 from turnradar.monitor import Collector, iso, reduce_events
 
@@ -77,7 +78,7 @@ class TransitionTests(unittest.TestCase):
     def test_identity_refresh_is_not_an_approval(self):
         wait = event("notification", 10, notification_type="permission_prompt", toolCallId="A")
         refresh = event("sessionStart", 15)._replace(pane="%8")
-        self.assertEqual(reduce_events([refresh, wait]), ("waiting_permission", iso(START + 10), "%8"))
+        self.assertEqual(reduce_events([refresh, wait]), ("waiting_permission", iso(START + 10), "%8", None))
         done = event("postToolUse", 10, toolCallId="A")
         self.assertEqual(reduce_events([done, wait])[0], "working")
 
@@ -195,6 +196,37 @@ class Fixture(unittest.TestCase):
         workspace.write_text(f"id: {OTHER}\nname: {PRIVATE}\nuser_named: true\n")
         self.assertIsNone(self.collector.collect().sessions[0].name)
         self.assertIn("metadata", self.warnings)
+
+    def test_status_evidence_survives_restart_but_not_a_new_turn(self):
+        self.lock()
+
+        def check(en, zh):
+            snap = self.collector.collect()
+            for lang, label in (("en", en), ("zh-CN", zh)):
+                t = catalog(lang)
+                self.assertEqual(next(rows(snap, t))["label"], label)
+                for view in (render, dashboard.render, fancy.render):
+                    self.assertIn(label, view(snap, t, columns=140))
+                self.assertIn(label, fancy.render(snap, t, columns=90, fields=("duration", "status")))
+            self.assertEqual(set(snap.data()["sessions"][0]), {"id", "name", "status", "status_since"})
+
+        check("Unknown · No events yet", "未知 · 尚未收到事件")
+        record(self.root, event("sessionStart", 1))
+        check("Unknown · No main turn activity yet", "未知 · 尚无主回合活动")
+        record(self.root, event("agentStop", 2))
+        check("Idle · Main turn ended", "空闲 · 主回合已结束")
+        record(self.root, event("subagentStart", 3, agentId=OTHER, parentAgentId=SID))
+        record(self.root, event("subagentStop", 4, agentId=OTHER, parentAgentId=SID))
+        self.collector.close()
+        check("Idle · Background work ended", "空闲 · 后台任务已结束")
+        snap = self.collector.collect()
+        for view in (render, dashboard.render, fancy.render):
+            narrow = view(snap, catalog("en"), columns=24, fields=("status",))
+            self.assertIn("Idle", narrow)
+            self.assertNotIn("Background work", narrow)
+        self.assertNotIn("Idle ·", fancy.render(snap, catalog("en"), columns=24, fields=("duration", "status")))
+        record(self.root, event("userPromptSubmitted", 5))
+        check("Working", "工作中")
 
     def test_generated_name_is_visible_until_renamed(self):
         workspace = self.lock()
@@ -337,6 +369,8 @@ class Fixture(unittest.TestCase):
             gone.return_value = True
             rows = {s.id: s for s in self.collector.collect().sessions}
             self.assertEqual((rows[SID].status, rows[SID].status_since), ("idle", None))
+            self.assertIn("空闲 · 推断：未发现运行中的 Shell", fancy.render(
+                self.collector.collect(), catalog("zh-CN"), columns=160))
             self.assertEqual(rows[OTHER].status, "waiting_background")
             self.collector.close()
             self.assertEqual({s.id: s for s in self.collector.collect().sessions}, rows)
@@ -437,7 +471,10 @@ class Fixture(unittest.TestCase):
         database = self.root / "turnradar/state.sqlite3"
         database.write_bytes(b"not SQLite")
         database.chmod(0o600)
-        self.assertEqual(self.collector.collect().sessions[0].status, "unknown")
+        snapshot = self.collector.collect()
+        self.assertEqual(snapshot.sessions[0].status, "unknown")
+        self.assertIn("Unknown · Events unavailable", render(snapshot, catalog("en")))
+        self.assertNotIn("尚未收到事件", render(snapshot, catalog("zh-CN")))
         self.assertIn("handoff", self.warnings)
 
     def test_non_private_storage_is_rejected(self):

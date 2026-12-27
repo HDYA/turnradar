@@ -298,6 +298,17 @@ last refresh. Localization never changes this contract.
 
 ### Evidence and limits
 
+In the terminal and web view, `Unknown` distinguishes no events since the
+current lock, no main-turn activity yet, and unreadable events. `Idle` shows
+whether the main turn stopped, background work ended, or Linux process
+metadata suggests no shell remains. Inferred idle has no known start time.
+Narrow terminals drop the explanation before shortening the status. These
+labels do not change the JSON v1 snapshot or indicate success.
+
+终端和网页在“未知”旁区分本次会话尚未收到事件、尚无主回合活动和无法读取事件。
+“空闲”会注明主回合已结束、后台任务已结束，或根据进程信息推断已无运行中的
+Shell。推断空闲不显示持续时间。窄屏优先保留状态名，JSON v1 格式不变。
+
 | Evidence | Interpretation |
 | --- | --- |
 | Verified lock, no activity evidence | `unknown`, not proof of work |
