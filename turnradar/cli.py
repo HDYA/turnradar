@@ -5,7 +5,7 @@ import signal
 import sys
 from threading import Event
 
-from .display import TUI_COLUMNS, Terminal, catalog, help_text, render
+from .display import TUI_COLUMNS, TUI_SORTS, Terminal, catalog, help_text, render, sorted_snapshot
 from .hook import configuration, home
 from .monitor import Collector, export
 from .web import Web
@@ -24,8 +24,11 @@ def parse(argv):
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--tui", action="store_true")
     parser.add_argument("--tui-columns")
+    parser.add_argument("--tui-sort", choices=TUI_SORTS)
     parser.add_argument("--hook-config", action="store_true")
     args = parser.parse_args(argv)
+    if args.tui_sort is not None and not args.tui:
+        raise ValueError
     if args.tui_columns is not None:
         fields = tuple(key.strip() for key in args.tui_columns.split(","))
         if not args.tui or len(set(fields)) != len(fields) or not set(fields).issubset(TUI_COLUMNS):
@@ -108,7 +111,8 @@ def run(args, t, stop):
                     print(f"{t['url']}: {web.url}", flush=True)
             if terminal:
                 phase = "tui_error"
-                frame = render(snapshot, t, web.url if web else None, terminal.columns,
+                view = sorted_snapshot(snapshot, args.tui_sort)
+                frame = render(view, t, web.url if web else None, terminal.columns,
                                show_cwd=terminal.tty, fields=args.tui_columns)
                 terminal.show("\n".join([*messages, frame]) if terminal.tty else frame)
             first = False
@@ -139,6 +143,8 @@ def main():
         print(t["args"], t["usage"], sep="\n", file=sys.stderr)
         if any(arg.split("=", 1)[0] == "--tui-columns" for arg in argv):
             print(t["columns_help"], file=sys.stderr)
+        if any(arg.split("=", 1)[0] == "--tui-sort" for arg in argv):
+            print(t["sort_help"], file=sys.stderr)
         return 2
     t = catalog(args.lang)
     if args.help:
