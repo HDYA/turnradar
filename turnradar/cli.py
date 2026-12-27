@@ -120,7 +120,7 @@ def run(args, t, stop, key_fd=None):
             tui_text = t | {"exit": t["key_exit"]} if key_fd is not None else t
             color = terminal.tty and (args.tui_color == "on" if args.tui_color else dashboard)
             options = dict(show_cwd=terminal.tty, fields=args.tui_columns, color=color)
-            if args.tui_grid_columns is not None:
+            if terminal.tty and args.tui_grid_columns is not None:
                 options["grid_columns"] = args.tui_grid_columns
         first = True
         while not stop.is_set():

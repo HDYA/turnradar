@@ -79,7 +79,20 @@ class FancyTests(unittest.TestCase):
                     self.assertIn(s.name, frame)
                     self.assertIn(t[s.status], frame)
                     self.assertIn(s.id[:8], frame)
-            redirected = render(SNAP, t, grid_columns=1, show_cwd=False)
+
+    def test_grid_does_not_reformat_redirected_output(self):
+        def capture(*flags):
+            stop = Mock()
+            stop.is_set.side_effect = [False, True]
+            args = parse(["--tui", "--tui-style=fancy", *flags])
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(run(args, catalog("en"), stop), 0)
+            return output.getvalue()
+
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, COPILOT_HOME=root), \
+                patch("turnradar.cli.Collector.collect", return_value=SNAP):
+            redirected = capture("--tui-grid-columns=1")
+            self.assertEqual(redirected, capture())
             self.assertNotIn("project", redirected)
             self.assertNotRegex(redirected, "[⠁-⣿█]")
 

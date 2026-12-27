@@ -161,7 +161,7 @@ can show fewer columns. Omit the option for the original automatic grid.
 The large lettering uses Unicode Braille cells, not terminal font settings,
 so it works inside tmux. It uses system PangoCairo and local fonts on Linux
 when available. Without them you still get larger state icons. The ordinary
-text remains selectable either way. Redirected output never uses large lettering.
+text remains selectable either way. Redirected output ignores `--tui-grid-columns`.
 
 `--tui-style fancy` 把每个会话显示为一张卡片。顶部色块标出状态和符号，
 右侧是持续时间，下方显示会话名、短 ID、窗格和工作目录。卡片按指定顺序
@@ -174,6 +174,7 @@ text remains selectable either way. Redirected output never uses large lettering
 放大第一个选中字段）。高度不足时先收起装饰，宽度不足时自动减列。不指定则保持原布局。
 Linux 上如有系统 PangoCairo 和对应字体，会用点阵字符绘制大字，在 tmux 里也能使用，
 无需调整终端字号。缺少支持时仍会放大状态图标，原文始终保留，方便复制。
+重定向输出时忽略 `--tui-grid-columns`。
 
 ### Choosing terminal columns
 
