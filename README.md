@@ -184,28 +184,32 @@ JSON、终端和网页共享同一快照。网页轮询（按毫秒取整）和�
   On SSH, forward the printed port from your own computer if needed, e.g.
   `ssh -N -L 43123:127.0.0.1:43123 user@host` (replace both ports and the host).
 
-### Choosing a web language
+### Web preferences
 
 Use **English / 简体中文** in the page header to switch languages without
-restarting the monitor. A new tab starts with `--lang` (English by default).
-The choice stays in that tab across live updates and, when session storage
-is available, page reloads. It does not change the terminal, other viewers
-or JSON exports. Session names and tmux labels stay as recorded.
+restarting the monitor. Open **Settings** to show or hide **Time in state**
+and **Pane**. Hiding a column keeps the current sort and does not remove
+data from the browser response. **Settings → Restore defaults** shows both
+columns and restores `--lang` and the server's current order (including `--sort`).
 
-通过网页顶部的 **English / 简体中文** 选择界面语言，无需重启监测器。
-默认跟随 `--lang`（未指定时为英文）。切换不改变当前排序、终端、其他用户的页面
-或 JSON 导出。自动更新时保留所选语言；浏览器允许会话存储时，刷新本标签页也会保留。
+The browser remembers your language, column choices, sort field and direction
+for future visits. Already open tabs keep their view until reloaded. Preferences
+use `localStorage` and a one-year host-only cookie so changing just the SSH
+forwarding port works. Other services on that host can receive the cookie;
+it contains only display options, never session data. With cookies blocked,
+reuse the same browser address **and port**. A different hostname, IP address
+or browser profile has separate preferences. With both stores blocked, changes
+last only for the current page.
 
-### Choosing web columns
+通过网页顶部的 **English / 简体中文** 切换语言，在 **设置** 中显示或隐藏
+**持续时间** 和 **窗格**。隐藏列不会改变排序或减少发送到浏览器的数据。
+**设置 → 恢复默认** 会显示两列，并恢复 `--lang` 和服务端顺序（包括 `--sort`）。
 
-Open **Settings** to show or hide **Time in state** and **Pane**. Both are
-visible by default. Changes apply immediately to this tab and survive reloads
-when session storage is available. Hiding a column keeps the current sort.
-This only changes the display, not the data sent to the browser.
-
-打开 **设置**，勾选或取消勾选 **持续时间** 和 **窗格**。两列默认显示。
-更改立即生效，只影响当前标签页；浏览器允许会话存储时，刷新页面后仍保留。
-隐藏列不会改变当前排序，也不会减少发送到浏览器的数据。
+浏览器会记住语言、列选择、排序字段和方向。已打开的其他标签页刷新后才会应用。
+偏好保存在 `localStorage` 和有效期一年的主机 Cookie 中，仅改变 SSH 映射端口
+也能沿用。同一主机上的其他服务也可能收到该 Cookie，其中只有显示选项，没有会话数据。
+禁用 Cookie 时请复用相同的地址和端口。换主机名、IP 或浏览器配置文件后偏好独立；
+两种存储都禁用时，更改仅对当前页面生效。
 
 ### Sharing the web view through an SSH local forward
 
@@ -359,7 +363,7 @@ commands still sort only the terminal. Use one flag or the other, not both.
 In the browser, click **Session**, **Status**, **Time in state** or **Pane**
 to sort that field. Click again to reverse the arrow. Durations start longest
 first; missing durations and panes stay last. Status uses the priority above.
-This choice survives live updates in that tab. Reload to restore server order.
+This choice survives live updates and is restored on the next visit.
 
 `--sort` 对 `--tui` 和 `--web` 同时生效，也可以只启用其中一种界面。
 省略排序选项时，默认需要关注的会话优先，两组内各按完整 ID 排序。
@@ -374,8 +378,8 @@ This choice survives live updates in that tab. Reload to restore server order.
 文件和 `/sessions.json` 顺序不变。旧选项 `--tui-sort` 仍只影响终端，不能与 `--sort` 同用。
 
 点击网页的会话、状态、持续时间或窗格列头即可按该列排序，再点一次反转方向。
-持续时间默认从长到短，未知时长和缺失的窗格始终排在最后。当前标签页自动更新时
-会保留选择，不影响其他设备；重新加载页面可恢复服务端顺序。
+持续时间默认从长到短，未知时长和缺失的窗格始终排在最后。
+自动更新时保留选择，下次打开页面时自动恢复。
 
 ## Snapshot v1
 
@@ -520,8 +524,9 @@ runs independent CLI processes, and cleans up only its own processes and files.
 It does not approve or answer the test dialogs.
 
 With Node.js, Playwright and its Chromium browser available, run
-`TURNRADAR_BROWSER_TESTS=1 python3 -m unittest discover -s tests -p test_web_language.py`
-to also check status wrapping with enlarged text in a narrow viewport.
+`TURNRADAR_BROWSER_TESTS=1 python3 -m unittest discover -s tests`
+to also check narrow-screen status wrapping and restoring and resetting
+preferences across two loopback ports.
 
 **Initial version `d111b1a` · 2026-12-26 · Linux · Python 3.10.12 · GitHub Copilot CLI 1.0.129:** observed
 two pre-existing ACP sessions in one PID (`unknown`), a third named session in
