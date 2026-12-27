@@ -63,6 +63,7 @@
 </main>
 <script>
   const t = @MESSAGES@;
+  const intervalMs = @INTERVAL_MS@;
   const el = id => document.getElementById(id);
   function text(tag, value, cls = "") {
     const node = document.createElement(tag);
@@ -110,7 +111,8 @@
         last = view.updated;
         changed = performance.now();
       }
-      if (performance.now() - changed > 4500) throw Error();
+      // Allow three missed updates plus time for a slow scan.
+      if (performance.now() - changed > 3 * intervalMs + 1500) throw Error();
       el("empty").hidden = view.rows.length !== 0 || view.notices.length !== 0;
       signal("live");
     } catch {
@@ -118,7 +120,7 @@
       signal("disconnected");
     } finally {
       clearTimeout(timeout);
-      setTimeout(poll, 1000);
+      setTimeout(poll, intervalMs);
     }
   }
   signal("connecting");
