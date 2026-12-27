@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import unittest
@@ -10,6 +11,55 @@ from turnradar.web import Web
 
 
 class WebLanguageTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright layout test")
+    def test_chinese_status_names_stay_together_at_body_size(self):
+        snapshot = Snapshot("2026-12-01T10:04:30.000Z", (
+            Session("11111111-0000-4000-8000-000000000000", "Build", "working", None),
+            Session("22222222-0000-4000-8000-000000000000", "Test", "waiting_background", None),
+            Session("33333333-0000-4000-8000-000000000000", "Done", "idle", None, evidence="shells_gone"),
+        ))
+        web = Web("en", catalog("en"))
+        self.addCleanup(web.close)
+        web.publish(snapshot, snapshot.encode())
+        script = """
+          const {chromium} = require("playwright");
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage({viewport:{width:320, height:800}, isMobile:true});
+              await page.goto(process.argv[2]);
+              await page.waitForSelector("#list .row");
+              await page.selectOption("#language", "zh-CN");
+              console.log(JSON.stringify(await page.evaluate(async () => {
+                document.documentElement.style.fontSize = "32px";
+                await document.fonts.ready;
+                return Array.from(document.querySelectorAll("#list .row"), row => {
+                  const [name, badge] = row.children;
+                  const label = badge.textContent.split(" · ")[0];
+                  const range = document.createRange();
+                  range.setStart(badge.firstChild, 0);
+                  range.setEnd(badge.firstChild, label.length);
+                  return [label, range.getClientRects().length,
+                          getComputedStyle(name).fontSize === getComputedStyle(badge).fontSize,
+                          badge.scrollWidth <= badge.clientWidth && row.scrollWidth <= row.clientWidth];
+                });
+              })));
+              await page.setViewportSize({width:661, height:800});
+              console.log(JSON.stringify(await page.evaluate(() => {
+                const positions = row => Array.from(row.children, cell => cell.getBoundingClientRect().left);
+                const header = positions(document.getElementById("head"));
+                return Array.from(document.querySelectorAll("#list .row"), positions)
+                  .every(row => row.every((left, i) => Math.abs(left - header[i]) < 1));
+              })));
+            } finally { await browser.close(); }
+          })();
+        """
+        result = subprocess.run(["node", "-", web.url], input=script, text=True, stdout=subprocess.PIPE,
+                                check=True, timeout=20)
+        labels, aligned = map(json.loads, result.stdout.splitlines())
+        self.assertEqual(labels, [[s, 1, True, True] for s in ("工作中", "等待后台", "空闲")])
+        self.assertTrue(aligned, "Rows should line up with headers just above the mobile breakpoint")
+
     @unittest.skipUnless(shutil.which("node"), "browser script test requires Node.js")
     def test_language_switch_relabels_current_sorted_rows_and_later_updates(self):
         snapshot = Snapshot("2026-12-01T10:04:30.000Z", (
@@ -43,12 +93,15 @@ class WebLanguageTests(unittest.TestCase):
         drive = """
           (async () => {
             await new Promise(setImmediate);
+            function statusText(badge) {
+              return badge.textContent + badge.children.map(child => child.textContent).join("");
+            }
             function capture() {
               const [first, second] = nodes.list.children;
               console.log(JSON.stringify([document.documentElement.lang, nodes.signal.textContent,
                 nodes.notices.textContent, nodes.head.children[0].textContent,
-                first.children[0].textContent, first.children[1].textContent,
-                first.children[2].textContent, second.children[1].textContent]));
+                first.children[0].textContent, statusText(first.children[1]),
+                first.children[2].textContent, statusText(second.children[1])]));
             }
             nodes.head.children[0].onclick();
             capture();
