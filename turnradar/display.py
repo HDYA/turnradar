@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime
 import shutil
 import sys
@@ -5,14 +6,44 @@ import unicodedata
 
 
 TUI_COLUMNS = ("id", "status", "duration", "name", "cwd", "tmux")
+STATE_COLORS = {"working": 32, "idle": 36, "waiting_permission": 33,
+                "waiting_input": 35, "error": 31, "unknown": 90}
+STATUS_ORDER = ("waiting_permission", "waiting_input", "error", "working", "idle", "unknown")
+
+
+def status_duration_key(session):
+    # All rows share a refresh time, so the earliest state change is the longest wait.
+    since = session.status_since
+    return (STATUS_ORDER.index(session.status), not since,
+            datetime.fromisoformat(since.replace("Z", "+00:00")) if since else None, session.id)
+
+
+TUI_SORTS = {
+    "status-duration": status_duration_key,
+    "cwd": lambda s: (not s.cwd, s.cwd or "", s.id),
+    "id": lambda s: s.id,
+}
+
+
+def sorted_snapshot(snapshot, mode):
+    if mode is None:
+        return snapshot
+    return replace(snapshot, sessions=tuple(sorted(snapshot.sessions, key=TUI_SORTS[mode])))
 
 
 EN = {
-    "usage": "Usage: turnradar [--json-file PATH] [--tui [--tui-columns LIST]] [--web] [--interval SECONDS] [--lang en|zh-CN]",
+    "usage": ("Usage: turnradar [--json-file PATH] [--tui [--tui-columns LIST] "
+              "[--tui-color on|off] [--tui-sort MODE]] [--web] [--interval SECONDS] [--lang en|zh-CN]"),
     "intro": "Know when it's your turn. Monitor local Copilot CLI sessions (read-only).",
     "file_help": "Atomically update a private UTF-8 JSON file.",
     "tui_help": "Refresh the terminal in place. Ctrl+C stops only TurnRadar.",
     "columns_help": "With --tui, list columns once each, in display order: " + ",".join(TUI_COLUMNS),
+    "color_help": "With --tui, color session states on interactive terminals only (default: off).",
+    "sort_help": ("With --tui, sort rows (default: attention first, then ID).\n"
+                  "    status-duration  Group by status, attention first; longest in state first.\n"
+                  "    cwd              Sort by full working directory, missing directories last.\n"
+                  "    id               Sort by full session ID.\n"
+                  "    Unknown durations sort last within each status. Full ID breaks ties."),
     "cwd_tty": "Working directories require an interactive terminal. Select another column too.",
     "web_help": "Serve an auto-updating page on loopback.",
     "interval_help": "Refresh data and all outputs every 0.01–2147483.647 seconds (default: 1).",
@@ -57,11 +88,18 @@ EN = {
     "seconds": "s", "minutes": "m", "hours": "h", "days": "d",
 }
 ZH = {
-    "usage": "用法：turnradar [--json-file PATH] [--tui [--tui-columns LIST]] [--web] [--interval SECONDS] [--lang en|zh-CN]",
+    "usage": ("用法：turnradar [--json-file PATH] [--tui [--tui-columns LIST] "
+              "[--tui-color on|off] [--tui-sort MODE]] [--web] [--interval SECONDS] [--lang en|zh-CN]"),
     "intro": "轮到你时，一目了然。只读监测本机 Copilot CLI 会话。",
     "file_help": "原子更新仅当前用户可读写的 UTF-8 JSON 文件。",
     "tui_help": "在终端原地刷新。Ctrl+C 只退出 TurnRadar。",
     "columns_help": "配合 --tui，按显示顺序选择列，不可重复：" + ",".join(TUI_COLUMNS),
+    "color_help": "配合 --tui，仅在交互式终端为会话状态着色（默认 off）。",
+    "sort_help": ("配合 --tui 排序会话行（默认需要关注的会话优先，再按 ID 排序）。\n"
+                  "    status-duration  按状态分组，需要关注的状态优先，组内持续时间从长到短。\n"
+                  "    cwd              按完整工作目录排序。\n"
+                  "    id               按完整会话 ID 排序。\n"
+                  "    持续时间未知的排在组末，目录缺失的排在最后。并列时按完整 ID 排序。"),
     "cwd_tty": "工作目录只在交互式终端显示。重定向时请至少选择一个其他列。",
     "web_help": "在本机回环地址提供自动刷新的网页。",
     "interval_help": "数据采集及全部输出的刷新间隔，0.01–2147483.647 秒（默认 1 秒）。",
@@ -99,7 +137,8 @@ def catalog(lang):
 
 def help_text(t):
     options = [("--json-file PATH", "file_help"), ("--tui", "tui_help"),
-               ("--tui-columns LIST", "columns_help"), ("--web", "web_help"),
+               ("--tui-columns LIST", "columns_help"), ("--tui-color on|off", "color_help"),
+               ("--tui-sort MODE", "sort_help"), ("--web", "web_help"),
                ("--interval SECONDS", "interval_help"),
                ("--lang en|zh-CN", "lang_help"), ("--hook-config", "hook_help"),
                ("-h, --help", "help_help")]
@@ -229,14 +268,21 @@ def table_widths(table, columns, t, *, automatic):
     return {key: min(size, columns) for key, size in sizes.items()}
 
 
-def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None):
-    lines = [f"TurnRadar  ·  {t['updated']} {snapshot.updated_at}  ·  {t['exit']}"]
+def paint(text, state):
+    return f"\033[{STATE_COLORS[state]}m{text}\033[0m"
+
+
+def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, color=False):
+    def fit(line):
+        return clip(line, columns) if columns is not None else line
+
+    lines = [fit(f"TurnRadar  ·  {t['updated']} {snapshot.updated_at}  ·  {t['exit']}")]
     if url:
         # The loopback URL is ASCII. Wrap rather than elide the port.
         chunk = columns or len(url)
         lines.extend(url[i:i + chunk] for i in range(0, len(url), chunk))
     if not snapshot.sessions:
-        lines.append(t["empty"])
+        lines.append(fit(t["empty"]))
     else:
         headings = {key: t["pane" if key == "tmux" else key] for key in fields or TUI_COLUMNS
                     if key != "cwd" or show_cwd}
@@ -250,14 +296,19 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None):
         widths = table_widths(table, columns, t, automatic=fields is None)
         for row in table:
             cells = []
+            color_key = "status" if "status" in widths else next(
+                (key for key in widths if row[key].strip()), None)
             for key, size in widths.items():
                 cell = clip(row[key], size, suffix=key in ("cwd", "tmux") and row is not headings)
-                cells.append(cell + " " * (size - width(cell)))
+                if key == next(reversed(widths)):
+                    cell = cell.rstrip()
+                padding = size - width(cell)
+                if color and cell and row is not headings and key == color_key:
+                    cell = paint(cell, row["state"])
+                cells.append(cell + " " * padding)
             lines.append("  ".join(cells).rstrip())
         if any(s.status == "unknown" for s in snapshot.sessions):
-            lines.append(t["hint"])
-    if columns is not None:
-        lines = [clip(line, columns) for line in lines]
+            lines.append(fit(t["hint"]))
     return "\n".join(lines)
 
 

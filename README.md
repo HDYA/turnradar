@@ -17,6 +17,7 @@ python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install .
 turnradar --tui
+turnradar --tui --tui-color on
 ```
 
 Alternatively, from the checkout use `python3 -m turnradar` instead of `turnradar`
@@ -87,7 +88,7 @@ JSON、终端和网页共享同一快照。网页轮询（按毫秒取整）和�
   TurnRadar's private database. These destinations are rejected.
   Reopen by name on each read. The last snapshot remains on exit; check
   `updated_at` before treating it as current.
-- **Terminal:** requests for attention and blocking errors come first. Short
+- **Terminal:** by default, requests for attention and blocking errors come first. Short
   IDs grow past eight characters on collisions. An interactive terminal also
   shows **Working dir** (`工作目录`), the `cwd` recorded in each live session's
   `workspace.yaml`, not the process's current directory. Narrow tables drop
@@ -114,11 +115,50 @@ On narrow screens, selected locations are shortened from the left to retain
 the directory suffix or pane ID. Columns may still be dropped if they cannot
 fit. Redirected output always omits `cwd`; selecting only `cwd` requires a TTY.
 
+The table is monochrome by default (`--tui-color off`). Use `--tui-color on`
+to color the status label, or the first nonblank cell if the status column
+is hidden. Permission requests are yellow, questions magenta, errors red,
+working green, idle cyan and unknown gray. Colors are terminal-only; redirected
+output stays plain.
+
 默认英文；指定 `--lang zh-CN` 可切换帮助、诊断、终端和网页。请在运行 Copilot
 的机器上启动监测器。未启用钩子时，在线会话显示为“未知”；启用后新开或自行恢复
 会话即可接收状态。按 Ctrl+C 只退出监测器。语言不影响 JSON。
 `--tui --tui-columns id,status,name,tmux` 按顺序显示短 ID、状态、会话名和窗格。
 将 `tmux` 换成 `cwd` 可改为显示工作目录。重定向时不输出工作目录。
+表格默认单色（`--tui-color off`）。`--tui --tui-color on` 为状态文字着色；
+状态列隐藏时，改为首个非空白单元格着色。黄色表示等待授权，紫色表示等待回答，
+红色表示错误，绿色表示工作中，青色表示空闲，灰色表示未知。重定向时不着色。
+
+### Sorting terminal rows
+
+Use `--tui-sort` with `--tui`. Omit it to keep attention first, then full ID
+within each group. For example, group sessions by project without showing paths:
+
+```sh
+turnradar --tui --tui-sort cwd --tui-columns id,name
+```
+
+- `status-duration`: group by status in this order: `waiting_permission`,
+  `waiting_input`, `error`, `working`, `idle`, `unknown`. Within each group,
+  show the longest time in the current state first, unknown durations last.
+- `cwd`: sort by the full recorded working directory, missing directories last.
+- `id`: sort by the full Copilot session ID, not the displayed prefix.
+
+Paths and IDs sort in ascending, case-sensitive order. The full ID breaks all
+ties. Sorting runs on each refresh, even if a column is hidden or shortened.
+It never adds a column or changes JSON or web order.
+
+`--tui-sort` 必须配合 `--tui` 使用。上例按项目排列会话而不显示路径。
+省略排序选项时，默认需要关注的会话优先，两组内各按完整 ID 排序。
+
+- `status-duration`：依次按等待授权、等待回答、错误、工作中、空闲、未知分组。
+  组内按当前状态持续时间从长到短排列，时长未知的排在组末。
+- `cwd`：按记录的完整工作目录排序，缺失目录的排在最后。
+- `id`：按完整 Copilot 会话 ID 排序，不使用显示的短 ID。
+
+路径和 ID 区分大小写，按升序排列。并列时按完整 ID 排序。每次刷新都会排序，
+即使排序列被隐藏或缩短。排序不会额外显示列，也不改变 JSON 或网页中的顺序。
 
 ## Snapshot v1
 
