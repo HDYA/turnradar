@@ -7,12 +7,15 @@
   :root { color-scheme:dark; font:16px/1.5 system-ui,sans-serif; background:#10151e;
           color:#eff4ff; --muted:#a8b6ca; --edge:#2a3444; --mint:#6de4bd; }
   body { max-width:1080px; margin:0 auto; padding:clamp(18px,5vw,64px) 5vw; }
-  header, h1, .summary, footer { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  header, h1, .summary, footer, .controls { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
   header, footer { justify-content:space-between; }
   h1 { font-size:1.42rem; letter-spacing:-.04em; margin:0; }
   svg { width:36px; height:36px; color:var(--mint); }
   #signal { color:var(--muted); font-size:.9rem; }
   #signal.live { color:var(--mint); }
+  #language { background:#1b2534; color:inherit; border:1px solid var(--edge); border-radius:8px;
+              padding:8px 10px; min-height:40px; font:inherit; font-size:.9rem; cursor:pointer; }
+  #language:hover, #language:focus-visible { border-color:var(--mint); }
   #signal.disconnected, #notices { color:#ffd18c; }
   #notices { white-space:pre-line; }
   .summary { margin:40px 0 20px; gap:32px; color:var(--muted); }
@@ -51,7 +54,13 @@
     <circle cx="20" cy="20" r="18"/><circle cx="20" cy="20" r="11" opacity=".45"/>
     <path d="M20 20 32 7"/><circle cx="20" cy="20" r="2"/><circle cx="13" cy="26" r="2" fill="currentColor"/>
   </svg>TurnRadar</h1>
-  <span id="signal" role="status"></span>
+  <div class="controls">
+    <span id="signal" role="status"></span>
+    <select id="language" aria-label="Language / 语言">
+      <option value="en" lang="en">English</option>
+      <option value="zh-CN" lang="zh-CN">简体中文</option>
+    </select>
+  </div>
 </header>
 <main>
   <div class="summary">
@@ -67,9 +76,12 @@
   <footer><span id="updated"></span><span id="hint" hidden></span></footer>
 </main>
 <script>
-  const t = @MESSAGES@;
+  const languages = @MESSAGES@;
+  const statusOrder = @STATUS_ORDER@;
   const intervalMs = @INTERVAL_MS@;
   const el = id => document.getElementById(id);
+  const language = el("language");
+  let t;
   function text(tag, value, cls = "") {
     const node = document.createElement(tag);
     node.className = cls;
@@ -81,7 +93,7 @@
   let current, sortKey, descending;
   function sortValue(row) {
     if (sortKey === "duration") return row.status_since ? -Date.parse(row.status_since) : null;
-    if (sortKey === "status") return t.status_order.indexOf(row.status);
+    if (sortKey === "status") return statusOrder.indexOf(row.status);
     if (sortKey === "pane" && row.pane === "—") return null;
     return row[sortKey];
   }
@@ -91,26 +103,39 @@
     const order = typeof x === "number" ? x - y : collator.compare(x, y);
     return descending ? -order : order;
   }
+  function updateHeaders() {
+    for (const [field, node] of headers) {
+      const active = field === sortKey;
+      node.className = active ? "active" : "";
+      node.textContent = t[field] + (active ? (descending ? " ↓" : " ↑") : " ↕");
+      node.ariaLabel = active ? t[field] + ", " + (descending ? t.descending : t.ascending) : t[field];
+    }
+  }
   for (const key of ["name", "status", "duration", "pane"]) {
-    const button = text("button", t[key] + " ↕");
+    const button = text("button", "");
     button.type = "button";
-    button.ariaLabel = t[key];
     button.onclick = () => {
       descending = key === sortKey ? !descending : key === "duration";
       sortKey = key;
-      for (const [field, node] of headers) {
-        const active = field === key;
-        node.className = active ? "active" : "";
-        node.textContent = t[field] + (active ? (descending ? " ↓" : " ↑") : " ↕");
-        node.ariaLabel = active ? t[field] + ", " + (descending ? t.descending : t.ascending) : t[field];
-      }
+      updateHeaders();
       if (current) render(current);
     };
     headers.set(key, button);
     el("head").append(button);
   }
-  for (const key of ["attention", "sessions"]) el(key + "Label").textContent = t[key];
-  for (const key of ["empty", "hint"]) el(key).textContent = t[key];
+  function setLanguage(code) {
+    language.value = document.documentElement.lang = code;
+    t = languages[code];
+    updateHeaders();
+    for (const key of ["attention", "sessions"]) el(key + "Label").textContent = t[key];
+    el("empty").textContent = t.empty;
+    el("signal").textContent = t[el("signal").className || "connecting"];
+    if (current) render(current);
+  }
+  language.onchange = () => {
+    setLanguage(language.value);
+    try { sessionStorage.setItem("turnradar.lang", language.value); } catch {}
+  };
   function signal(state) {
     if (el("signal").className === state) return;
     el("signal").className = state;
@@ -125,16 +150,20 @@
       const id = text("small", row.short);
       id.title = row.id;
       name.append(id);
-      item.append(name, text("span", row.label, "badge " + row.status),
-                  text("span", row.duration), text("span", row.pane, "pane"));
+      const label = t[row.status] + (row.evidence ? " · " + t[row.evidence] : "");
+      const duration = row.elapsed ? row.elapsed[0] + t[row.elapsed[1]] : "—";
+      item.append(name, text("span", label, "badge " + row.status),
+                  text("span", duration), text("span", row.pane, "pane"));
       return item;
     });
     el("list").replaceChildren(...nodes);
     el("total").textContent = nodes.length;
     el("attention").textContent = view.attention;
     el("updated").textContent = t.updated + " " + view.updated;
+    const keys = view.notice_keys || [];
+    el("hint").textContent = keys.includes("demo_notice") ? t.demo_hint : t.hint;
     el("hint").hidden = !view.rows.some(row => row.status === "unknown");
-    el("notices").textContent = view.notices.join("\n");
+    el("notices").textContent = view.notices.map((message, i) => t[keys[i]] || message).join("\n");
     el("notices").hidden = !view.notices.length;
   }
   let last, changed;
@@ -162,6 +191,9 @@
       setTimeout(poll, intervalMs);
     }
   }
+  let saved;
+  try { saved = sessionStorage.getItem("turnradar.lang"); } catch {}
+  setLanguage(Object.hasOwn(languages, saved) ? saved : "@LANG@");
   signal("connecting");
   poll();
 </script>

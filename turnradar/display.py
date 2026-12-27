@@ -237,15 +237,15 @@ def short_ids(sessions):
     return short
 
 
-def duration(start, end, t):
+def duration_parts(start, end):
     if not start:
-        return "—"
+        return None
     delta = datetime.fromisoformat(end.replace("Z", "+00:00")) - datetime.fromisoformat(
         start.replace("Z", "+00:00"))
     seconds = max(0, int(delta.total_seconds()))
     for unit, size in (("days", 86400), ("hours", 3600), ("minutes", 60), ("seconds", 1)):
         if seconds >= size or size == 1:
-            return f"{seconds // size}{t[unit]}"
+            return seconds // size, unit
 
 
 def rows(snapshot, t):
@@ -255,11 +255,13 @@ def rows(snapshot, t):
         label = t[s.status]
         if s.evidence:
             label += " · " + t[s.evidence]
+        elapsed = duration_parts(s.status_since, snapshot.updated_at)
         yield {
             "id": s.id, "short": ids[s.id], "name": s.name or "#" + ids[s.id],
             "status": s.status, "label": label,
             "status_since": s.status_since,
-            "duration": duration(s.status_since, snapshot.updated_at, t),
+            "evidence": s.evidence, "elapsed": elapsed,
+            "duration": f"{elapsed[0]}{t[elapsed[1]]}" if elapsed else "—",
             "pane": f"{pane.session}:{pane.window} {pane.pane}" if pane else "—",
         }
 

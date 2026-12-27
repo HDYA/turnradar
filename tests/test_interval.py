@@ -69,6 +69,7 @@ class IntervalTests(unittest.TestCase):
         harness = """
           const nodes = {};
           const document = {
+            documentElement: {},
             getElementById: id => nodes[id] ??= {append() {}, replaceChildren() {}},
             createElement: () => ({})
           };
