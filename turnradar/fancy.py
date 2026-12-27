@@ -1,7 +1,7 @@
 from collections import Counter
 
 from .dashboard import MARKERS
-from .display import STATE_COLORS, clip, paint, plain, rows, url_lines, width
+from .display import STATE_COLORS, clip, paint, plain, rows, scan_label, url_lines, width
 from .lettering import lettering
 from .monitor import ATTENTION
 
@@ -145,7 +145,8 @@ def header(snapshot, t, size, color):
     if width(clock) + 2 <= space:
         right = clock + right
         space -= width(clock)
-    return left + " " * space + right
+    paths = scan_label(t, space - 2)
+    return left + paths + " " * (space - width(paths)) + right
 
 
 def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, color=False,

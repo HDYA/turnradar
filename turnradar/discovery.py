@@ -13,6 +13,9 @@ import time
 from .hook import PANE, SESSION_ID
 
 
+PROC = Path("/proc")
+
+
 @dataclass(frozen=True)
 class Live:
     sid: str
@@ -42,7 +45,7 @@ def process_start(pid):
             raise ValueError
         return time.mktime(time.strptime(" ".join(parts[:5]), "%a %b %d %H:%M:%S %Y"))
 
-    proc = Path("/proc", str(pid))
+    proc = PROC / str(pid)
     try:
         if proc.stat().st_uid != os.getuid():
             return None
@@ -61,13 +64,13 @@ def shells_gone(session):
     if not session.pid or sys.platform != "linux":
         return False
     try:
-        tasks = Path("/proc", str(session.pid), "task")
+        tasks = PROC / str(session.pid) / "task"
         threads = list(tasks.iterdir())
         if not threads:
             return False
         for thread in threads:
             for child in (thread / "children").read_text().split():
-                fields = Path("/proc", child, "stat").read_bytes().rsplit(b")", 1)[1].split()
+                fields = (PROC / child / "stat").read_bytes().rsplit(b")", 1)[1].split()
                 # A later launch can be missing too. Exclude only pre-lock services.
                 if linux_start(fields) * 1000 + 20 >= session.since:
                     return False
@@ -83,6 +86,60 @@ def owned_file(path, limit):
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size > limit:
             raise ValueError
         return stream.read(limit + 1).decode("utf-8"), info.st_mtime_ns
+
+
+def lock_time(path, pid, start):
+    body, ns = owned_file(path, 32)
+    if body.strip() != str(pid):
+        raise ValueError
+    # An older incarnation of this PID cannot own the current process.
+    return ns if ns / 1e9 + 0.02 >= start else None
+
+
+def discover_homes(warn):
+    """Find native Linux CLI homes from open session holds, not process environments."""
+    roots = set()
+    try:
+        processes = list(PROC.iterdir())
+    except OSError:
+        warn("home_scan_error")
+        return []
+    for proc in processes:
+        if not proc.name.isdecimal():
+            continue
+        try:
+            if proc.stat().st_uid != os.getuid():
+                continue
+            if Path(os.readlink(proc / "exe")).name.removesuffix(" (deleted)") != "copilot":
+                continue
+        except OSError:
+            continue
+        try:
+            start = process_start(int(proc.name))
+            if start is None:
+                continue
+            for fd in (proc / "fd").iterdir():
+                try:
+                    path = Path(os.readlink(fd))
+                    if not path.is_absolute() or path.name not in (
+                            f"inuse.{proc.name}.hold", f"inuse.{proc.name}.lock"):
+                        continue
+                    if not SESSION_ID.fullmatch(path.parent.name) or path.parent.parent.name != "session-state":
+                        continue
+                    root = path.parents[2]
+                    if root.stat().st_uid != os.getuid() or not path.samefile(fd):
+                        continue
+                    if lock_time(path.with_suffix(".lock"), proc.name, start) is not None:
+                        roots.add(root)
+                except FileNotFoundError:
+                    continue
+                except (OSError, ValueError):
+                    warn("home_scan_error")
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        except (OSError, ValueError, IndexError):
+            warn("home_scan_error")
+    return sorted(roots)
 
 
 def scalar(value):
@@ -167,12 +224,8 @@ def discover(root, warn, uncertain=None):
                     start = owners[pid]
                     if start is None:
                         continue
-                    body, ns = owned_file(lock, 32)
-                    if body.strip() != str(pid):
-                        unreadable(folder.name)
-                        continue
-                    # An older incarnation of this PID cannot own the current process.
-                    if ns / 1e9 + 0.02 >= start:
+                    ns = lock_time(lock, pid, start)
+                    if ns is not None:
                         locks[pid] = ns
                 except FileNotFoundError:
                     continue

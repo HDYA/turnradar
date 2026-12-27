@@ -47,8 +47,9 @@ the JSON format is unchanged. `--demo` cannot be combined with `--hook-config`.
 
 ### Opt in to user-level hooks
 
-Use the same OS user and `COPILOT_HOME` for the monitor and Copilot. Run once
-from the installation you intend to keep. This creates a separate file and
+Use the same OS user for the monitor and Copilot. Run once per Copilot
+data directory from the installation you intend to keep, with `COPILOT_HOME`
+set as it is for that CLI. This creates a separate file and
 refuses to overwrite an existing one. No changes to `settings.json` are needed.
 
 ```sh
@@ -82,6 +83,45 @@ resumed CLI sessions. Old configurations still track foreground activity only.
 **升级后台等待监测：** 如果原来生成的 `turnradar.json` 中没有 `subagentStart`
 或 `shell_completed`，将旧文件移出 `hooks/`，按上面的步骤重新生成，并重启
 监测器。新开或恢复的 CLI 会话加载新配置后生效，先前漏掉的事件不会补录。
+
+### Checking and combining Copilot data directories
+
+```sh
+turnradar --list-homes
+turnradar --tui --copilot-home ~/work/copilot --copilot-home ~/other/copilot
+turnradar --discover-homes --list-homes
+turnradar --discover-homes --tui --interval 5
+```
+
+By default, TurnRadar scans only **its own** `COPILOT_HOME` or, if unset or
+empty, `$HOME/.copilot`. Use `--copilot-home PATH` to add directories, not
+replace the default. Pass the directory containing `session-state`, not a
+project working directory. `--list-homes` prints the resolved scan paths
+and exits without opening event stores. Give it the same home options as
+the monitor. Interactive terminal headers show paths when space permits.
+To hide them, select columns without `cwd`, e.g. `--tui-columns id,name,status`.
+Redirected TUI output, web views and JSON do not include the scan paths.
+
+On Linux, `--discover-homes` also checks this user's native `copilot`
+processes on each refresh. It looks for open session hold or lock files in
+`/proc` and verifies the matching lock and process start time, without
+reading command lines or environments. This is best effort: add paths
+explicitly if process information is hidden or the CLI uses another layout.
+Discovery does not install hooks. Each directory keeps its own events.
+Repeated paths are scanned once. For a duplicate live session ID, TurnRadar
+warns and shows the first copy: default, then explicit paths in order, then
+discovered paths in lexical order. Home options cannot be combined with
+`--demo` or `--hook-config`.
+
+默认只扫描 **TurnRadar 自身**的 `COPILOT_HOME`，未设置或为空时使用
+`$HOME/.copilot`。可多次指定 `--copilot-home 路径`，追加包含 `session-state`
+的数据目录，而非项目工作目录。Linux 下加 `--discover-homes`，每轮会根据当前
+用户的原生 Copilot 进程持有的会话文件和锁，自动增减扫描目录。不读取进程环境或
+命令行；如果进程信息不可见，请显式添加路径。用相同的目录参数配合 `--list-homes`
+可列出扫描路径并退出。路径只在交互终端空间足够时显示；用 `--tui-columns`
+选列时省略 `cwd` 即可隐藏。路径不写入网页、JSON 或重定向的终端输出。
+各目录需要分别启用钩子，事件互不混用。路径会去重；遇到重复在线
+会话 ID 时会提示，并按默认、手动追加、自动发现的顺序保留第一条。
 
 ## Outputs
 

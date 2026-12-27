@@ -46,11 +46,19 @@ def sorted_snapshot(snapshot, mode):
 EN = {
     "usage": ("Usage: turnradar [--demo] [--json-file PATH] [--tui [--tui-style MODE] [--tui-grid-columns N] "
               "[--tui-columns LIST] [--tui-color on|off] [--tui-sort MODE]] [--web] "
-              "[--interval SECONDS] [--lang en|zh-CN]"),
+              "[--interval SECONDS] [--lang en|zh-CN]\n"
+              "       turnradar [--copilot-home PATH]... [--discover-homes] (--list-homes | OUTPUTS)"),
     "intro": "Know when it's your turn. Monitor local Copilot CLI sessions (read-only).",
     "file_help": "Atomically update a private UTF-8 JSON file.",
     "demo_help": "Use fictional sessions only (defaults to --tui). Cannot combine with --hook-config.",
     "demo_notice": "DEMO · Fictional sessions only",
+    "home_help": "Add a Copilot data directory alongside the default. Repeat for more directories.",
+    "discover_help": "Also discover this user's native Linux Copilot homes on each refresh.",
+    "list_help": "Print resolved scan directories and exit. Home options are for live sessions only.",
+    "scan_label": "Scanning",
+    "home_scan_unsupported": "Automatic home discovery requires Linux /proc. Use --copilot-home instead.",
+    "home_scan_error": "Some Copilot homes could not be discovered. Use --copilot-home to add them.",
+    "duplicate_session": "Duplicate live session ID in multiple homes. Showing the first copy only.",
     "demo_hint": "Sample states stay fixed while elapsed times advance.",
     "tui_help": "Refresh in place. Press q in an interactive terminal or Ctrl+C to quit.",
     "style_help": "With --tui, choose plain (default), dashboard (summary) or fancy (session cards).",
@@ -119,11 +127,19 @@ EN = {
 ZH = {
     "usage": ("用法：turnradar [--demo] [--json-file PATH] [--tui [--tui-style MODE] [--tui-grid-columns N] "
               "[--tui-columns LIST] [--tui-color on|off] [--tui-sort MODE]] [--web] "
-              "[--interval SECONDS] [--lang en|zh-CN]"),
+              "[--interval SECONDS] [--lang en|zh-CN]\n"
+              "      turnradar [--copilot-home PATH]... [--discover-homes] (--list-homes | 输出选项)"),
     "intro": "轮到你时，一目了然。只读监测本机 Copilot CLI 会话。",
     "file_help": "原子更新仅当前用户可读写的 UTF-8 JSON 文件。",
     "demo_help": "仅使用虚构的演示会话（默认开启 --tui），不可与 --hook-config 同用。",
     "demo_notice": "演示模式 · 仅显示虚构会话",
+    "home_help": "在默认目录之外追加 Copilot 数据目录，可多次指定。",
+    "discover_help": "每轮额外发现当前用户的原生 Linux Copilot 进程使用的数据目录。",
+    "list_help": "列出实际扫描目录并退出。目录选项仅用于真实会话。",
+    "scan_label": "扫描目录",
+    "home_scan_unsupported": "自动发现数据目录需要 Linux /proc，请改用 --copilot-home。",
+    "home_scan_error": "部分 Copilot 数据目录无法自动发现，请用 --copilot-home 添加。",
+    "duplicate_session": "多个目录中存在相同的在线会话 ID，仅显示第一个目录中的会话。",
     "demo_hint": "演示会话的状态固定，持续时间随刷新增加。",
     "tui_help": "在终端原地刷新。交互式终端按 q 或 Ctrl+C 退出。",
     "style_help": "配合 --tui，选择普通表格 plain（默认）、汇总仪表盘 dashboard 或会话卡片 fancy。",
@@ -182,6 +198,8 @@ def catalog(lang):
 
 def help_text(t):
     options = [("--demo", "demo_help"), ("--json-file PATH", "file_help"), ("--tui", "tui_help"),
+               ("--copilot-home PATH", "home_help"), ("--discover-homes", "discover_help"),
+               ("--list-homes", "list_help"),
                ("--tui-style MODE", "style_help"),
                ("--tui-grid-columns N", "grid_help"),
                ("--tui-columns LIST", "columns_help"), ("--tui-color on|off", "color_help"),
@@ -328,6 +346,16 @@ def paint(text, state):
     return f"\033[{STATE_COLORS[state][0]}m{text}\033[0m"
 
 
+def scan_label(t, available):
+    if "scan_paths" not in t:
+        return ""
+    label = f"  ·  {t['scan_label']}: {t['scan_paths']}"
+    if available is None or width(label) <= available:
+        return label
+    hint = f"  ·  {t['scan_label']}: --list-homes"
+    return hint if width(hint) <= available else ""
+
+
 def url_lines(url, columns):
     # The loopback URL is ASCII. Wrap rather than elide the port.
     chunk = columns or len(url)
@@ -364,7 +392,8 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, c
     def fit(line):
         return clip(line, columns) if columns is not None else line
 
-    lines = [fit(f"TurnRadar  ·  {t['updated']} {snapshot.updated_at}  ·  {t['exit']}")]
+    title = f"TurnRadar  ·  {t['updated']} {snapshot.updated_at}  ·  {t['exit']}"
+    lines = [fit(title + scan_label(t, columns - width(title) if columns else None))]
     if url:
         lines.extend(url_lines(url, columns))
     if not snapshot.sessions:

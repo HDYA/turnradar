@@ -7,11 +7,12 @@ from threading import Event
 
 from .dashboard import render as render_dashboard
 from .demo import Demo
-from .display import TUI_COLUMNS, TUI_SORTS, Terminal, catalog, clip, help_text, render, sorted_snapshot
+from .discovery import discover_homes
+from .display import TUI_COLUMNS, TUI_SORTS, Terminal, catalog, clip, help_text, plain, render, sorted_snapshot
 from .fancy import render as render_fancy
 from .hook import configuration, home
 from .keyboard import quit_key, wait_for_refresh
-from .monitor import Collector, export
+from .monitor import Collector, collect_snapshots, export
 from .web import Web
 
 
@@ -37,6 +38,9 @@ def parse(argv):
     parser.add_argument("--lang", choices=("en", "zh-CN"), default="en")
     parser.add_argument("--interval", type=interval_seconds, default=1.0)
     parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--copilot-home", action="append", default=[])
+    parser.add_argument("--discover-homes", action="store_true")
+    parser.add_argument("--list-homes", action="store_true")
     parser.add_argument("--json-file", type=Path)
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--tui", action="store_true")
@@ -47,6 +51,11 @@ def parse(argv):
     parser.add_argument("--tui-sort", choices=TUI_SORTS)
     parser.add_argument("--hook-config", action="store_true")
     args = parser.parse_args(argv)
+    home_options = args.copilot_home or args.discover_homes or args.list_homes
+    if "" in args.copilot_home or (home_options and (args.demo or args.hook_config)):
+        raise ValueError
+    if args.list_homes and (args.tui or args.web or args.json_file):
+        raise ValueError
     if args.demo:
         if args.hook_config:
             raise ValueError
@@ -61,26 +70,41 @@ def parse(argv):
         if not args.tui or len(set(fields)) != len(fields) or not set(fields).issubset(TUI_COLUMNS):
             raise ValueError
         args.tui_columns = fields
-    if not args.help and not (args.hook_config or args.json_file or args.tui or args.web):
+    if not args.help and not (args.hook_config or args.json_file or args.tui or args.web or args.list_homes):
         raise ValueError
     return args
 
 
-def export_path(path, root):
+def export_path(path, roots):
     # Atomic replacement writes the directory entry, not a final symlink's target.
     dest = path.parent.resolve() / path.name
     target = dest.resolve(strict=True) if dest.is_symlink() else dest
-    root = root.resolve()
     reserved = ("session-state", "turnradar", "hooks", "instructions", "agents", "skills",
                 "settings.json", "config.json", "providers.json", "mcp-config.json",
                 "copilot-instructions.md", "session-store.db", "session-store.db-wal",
                 "session-store.db-shm", "session-store.db-journal")
-    for name in reserved:
-        entry = root / name
-        real = entry.resolve() if entry.is_symlink() else entry
-        if dest.is_relative_to(entry) or dest.is_relative_to(real) or target.is_relative_to(real):
+    for root in roots:
+        if dest == root or target == root:
             raise PermissionError
+        for name in reserved:
+            entry = root / name
+            real = entry.resolve() if entry.is_symlink() else entry
+            if dest.is_relative_to(entry) or dest.is_relative_to(real) or target.is_relative_to(real):
+                raise PermissionError
     return dest
+
+
+def scan_roots(configured, auto, warn):
+    extra = discover_homes(warn) if auto else ()
+    roots = {}
+    for path in (*configured, *extra):
+        try:
+            roots[path.resolve()] = None
+        except (OSError, RuntimeError):  # Symlink loops raise RuntimeError before Python 3.13.
+            warn("scan_error")
+    if configured and not roots:
+        raise OSError
+    return tuple(roots)
 
 
 def run(args, t, stop, key_fd=None):
@@ -98,6 +122,9 @@ def run(args, t, stop, key_fd=None):
             sys.platform == "linux" and Path("/proc/self").exists()):
         report("unsupported")
         return 1
+    if args.discover_homes and sys.platform != "linux":
+        report("home_scan_unsupported")
+        return 1
     warned = set()
     notices = set()
     web = terminal = None
@@ -111,16 +138,16 @@ def run(args, t, stop, key_fd=None):
                 terminal.invalidate()
             warned.add(key)
 
-    collector = Demo() if args.demo else Collector(home(), warn)
+    demo = Demo() if args.demo else None
+    collectors = {}
     failure = None
     try:
-        if args.json_file:
-            phase = "file_error"
-            try:
-                dest = export_path(args.json_file, home() if args.demo else collector.root)
-            except RuntimeError:  # Path.resolve() reports symlink loops this way before Python 3.13.
-                report(phase)
-                return 1
+        phase = "scan_error"
+        configured = () if demo else (home(), *(Path(p).expanduser() for p in args.copilot_home))
+        if args.list_homes:
+            for path in scan_roots(configured, args.discover_homes, warn):
+                print(plain(str(path)))
+            return 0
         if args.web:
             phase = "web_error"
             web = Web(args.lang, t, args.interval)
@@ -139,7 +166,15 @@ def run(args, t, stop, key_fd=None):
         while not stop.is_set():
             phase = "scan_error"
             notices.clear()
-            snapshot = collector.collect()
+            roots = scan_roots(configured, args.discover_homes, warn)
+            if args.json_file:
+                phase = "file_error"
+                dest = export_path(args.json_file, (home().resolve(),) if demo else roots)
+            phase = "scan_error"
+            for root in collectors.keys() - set(roots):
+                collectors.pop(root).close()
+            collectors = {root: collectors.get(root) or Collector(root, warn) for root in roots}
+            snapshot = demo.collect() if demo else collect_snapshots(collectors, warn)
             messages = [t["demo_notice"]] if args.demo else [t[key] for key in sorted(notices)]
             encoded = snapshot.encode()
             if args.json_file:
@@ -153,6 +188,9 @@ def run(args, t, stop, key_fd=None):
             if terminal:
                 phase = "tui_error"
                 view = sorted_snapshot(snapshot, args.tui_sort)
+                labels = tui_text
+                if terminal.tty and roots and (not args.tui_columns or "cwd" in args.tui_columns):
+                    labels = tui_text | {"scan_paths": " · ".join(plain(str(root)) for root in roots)}
                 # Retry layout once if the viewport changed while rendering.
                 for _ in range(2):
                     columns, height = terminal.columns, terminal.height
@@ -161,15 +199,15 @@ def run(args, t, stop, key_fd=None):
                         tui_messages = [clip(message, columns) for message in messages]
                     if dashboard and terminal.tty:
                         options["height"] = height - len(tui_messages)
-                    frame = render_tui(view, tui_text, web.url if web else None, columns, **options)
+                    frame = render_tui(view, labels, web.url if web else None, columns, **options)
                     if terminal.show("\n".join([*tui_messages, frame]), layout_size=(columns, height)):
                         break
             first = False
             wait_for_refresh(stop, args.interval, key_fd)
-    except (OSError, UnicodeError) as error:
+    except (OSError, UnicodeError, RuntimeError) as error:
         failure = (phase, error if isinstance(error, OSError) else None)
     finally:
-        if not args.demo:
+        for collector in collectors.values():
             collector.close()
         if web:
             web.close()
