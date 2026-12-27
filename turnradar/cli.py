@@ -16,10 +16,19 @@ class Options(argparse.ArgumentParser):
         raise ValueError
 
 
+def interval_seconds(value):
+    seconds = float(value)
+    # Avoid busy polling and keep browser timers within signed 32-bit milliseconds.
+    if not 0.01 <= seconds <= 2_147_483.647:
+        raise ValueError
+    return seconds
+
+
 def parse(argv):
     parser = Options(add_help=False, allow_abbrev=False)
     parser.add_argument("-h", "--help", action="store_true")
     parser.add_argument("--lang", choices=("en", "zh-CN"), default="en")
+    parser.add_argument("--interval", type=interval_seconds, default=1.0)
     parser.add_argument("--json-file", type=Path)
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--tui", action="store_true")
@@ -87,7 +96,7 @@ def run(args, t, stop):
                 return 1
         if args.web:
             phase = "web_error"
-            web = Web(args.lang, t)
+            web = Web(args.lang, t, args.interval)
         if args.tui:
             phase = "tui_error"
             terminal = Terminal()
@@ -112,7 +121,7 @@ def run(args, t, stop):
                                show_cwd=terminal.tty, fields=args.tui_columns)
                 terminal.show("\n".join([*messages, frame]) if terminal.tty else frame)
             first = False
-            stop.wait(1)
+            stop.wait(args.interval)
     except (OSError, UnicodeError) as error:
         failure = (phase, error if isinstance(error, OSError) else None)
     finally:
@@ -137,6 +146,8 @@ def main():
                                           for i in range(len(argv)))
         t = catalog("zh-CN" if zh else "en")
         print(t["args"], t["usage"], sep="\n", file=sys.stderr)
+        if any(arg.split("=", 1)[0] == "--interval" for arg in argv):
+            print(t["interval_help"], file=sys.stderr)
         if any(arg.split("=", 1)[0] == "--tui-columns" for arg in argv):
             print(t["columns_help"], file=sys.stderr)
         return 2

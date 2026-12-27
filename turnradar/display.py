@@ -8,13 +8,14 @@ TUI_COLUMNS = ("id", "status", "duration", "name", "cwd", "tmux")
 
 
 EN = {
-    "usage": "Usage: turnradar [--json-file PATH] [--tui [--tui-columns LIST]] [--web] [--lang en|zh-CN]",
+    "usage": "Usage: turnradar [--json-file PATH] [--tui [--tui-columns LIST]] [--web] [--interval SECONDS] [--lang en|zh-CN]",
     "intro": "Know when it's your turn. Monitor local Copilot CLI sessions (read-only).",
     "file_help": "Atomically update a private UTF-8 JSON file.",
     "tui_help": "Refresh the terminal in place. Ctrl+C stops only TurnRadar.",
     "columns_help": "With --tui, list columns once each, in display order: " + ",".join(TUI_COLUMNS),
     "cwd_tty": "Working directories require an interactive terminal. Select another column too.",
     "web_help": "Serve an auto-updating page on loopback.",
+    "interval_help": "Refresh data and all outputs every 0.01–2147483.647 seconds (default: 1).",
     "lang_help": "Select the interface language (default: en).",
     "hook_help": "Print opt-in user hook configuration and exit.",
     "help_help": "Show this help and exit.",
@@ -56,13 +57,14 @@ EN = {
     "seconds": "s", "minutes": "m", "hours": "h", "days": "d",
 }
 ZH = {
-    "usage": "用法：turnradar [--json-file PATH] [--tui [--tui-columns LIST]] [--web] [--lang en|zh-CN]",
+    "usage": "用法：turnradar [--json-file PATH] [--tui [--tui-columns LIST]] [--web] [--interval SECONDS] [--lang en|zh-CN]",
     "intro": "轮到你时，一目了然。只读监测本机 Copilot CLI 会话。",
     "file_help": "原子更新仅当前用户可读写的 UTF-8 JSON 文件。",
     "tui_help": "在终端原地刷新。Ctrl+C 只退出 TurnRadar。",
     "columns_help": "配合 --tui，按显示顺序选择列，不可重复：" + ",".join(TUI_COLUMNS),
     "cwd_tty": "工作目录只在交互式终端显示。重定向时请至少选择一个其他列。",
     "web_help": "在本机回环地址提供自动刷新的网页。",
+    "interval_help": "数据采集及全部输出的刷新间隔，0.01–2147483.647 秒（默认 1 秒）。",
     "lang_help": "选择界面语言（默认 en）。",
     "hook_help": "输出可选的用户级钩子配置并退出。",
     "help_help": "显示帮助并退出。",
@@ -98,6 +100,7 @@ def catalog(lang):
 def help_text(t):
     options = [("--json-file PATH", "file_help"), ("--tui", "tui_help"),
                ("--tui-columns LIST", "columns_help"), ("--web", "web_help"),
+               ("--interval SECONDS", "interval_help"),
                ("--lang en|zh-CN", "lang_help"), ("--hook-config", "hook_help"),
                ("-h, --help", "help_help")]
     return "\n".join([t["intro"], "", t["usage"], ""] +
