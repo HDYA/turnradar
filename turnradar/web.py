@@ -13,7 +13,11 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if not re.fullmatch(r"(127\.0\.0\.1|localhost)(:\d+)?", self.headers.get("Host", "")):
+        hosts = self.headers.get_all("Host", [])
+        host = hosts[0] if len(hosts) == 1 else ""
+        # SSH forwards the browser's authority unchanged. HTTP omits the default port.
+        authority = host if ":" in host else f"{host}:80"
+        if not re.fullmatch(r"(127\.0\.0\.1|localhost)(:\d+)?", host) and authority not in self.server.allowed_hosts:
             self.send_response_only(403)
             self.end_headers()
             return
@@ -39,14 +43,15 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Web:
-    def __init__(self, lang, t, interval=1.0):
+    def __init__(self, lang, t, interval=1.0, *, port=0, allowed_hosts=()):
         self.t = t
         template = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
         messages = {k: v for k, v in t.items() if k not in ("cwd", "dir", "time", "short_status")}
         template = template.replace("@INTERVAL_MS@", str(round(interval * 1000)))
         self.page = template.replace("@LANG@", lang).replace(
             "@MESSAGES@", json.dumps(messages, ensure_ascii=False)).encode()
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self.server.allowed_hosts = frozenset(allowed_hosts)
         self.url = f"http://127.0.0.1:{self.server.server_port}/"
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
 

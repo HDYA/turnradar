@@ -184,6 +184,35 @@ JSON、终端和网页共享同一快照。网页轮询（按毫秒取整）和�
   On SSH, forward the printed port from your own computer if needed, e.g.
   `ssh -N -L 43123:127.0.0.1:43123 user@host` (replace both ports and the host).
 
+### Sharing the web view through an SSH local forward
+
+By default `--web` listens on `127.0.0.1` with an automatically selected port
+and accepts only `127.0.0.1` or `localhost` as the HTTP host. SSH preserves the
+browser's `Host` header. To open the page from another device on a trusted LAN,
+replace `192.168.1.23` below with the **SSH client's** LAN IPv4 address, not
+the phone's or server's address.
+
+```sh
+# Remote machine running Copilot
+turnradar --web --web-port 43857 --web-allow-host 192.168.1.23:8080
+
+# Local computer on the LAN
+ssh -NT -g -o ExitOnForwardFailure=yes -L 192.168.1.23:8080:127.0.0.1:43857 user@host
+```
+
+Open `http://192.168.1.23:8080/` on the other device. `--web-port` fixes the
+remote loopback port; an occupied port is an error. `--web-allow-host` adds
+one exact browser `IPv4:PORT` per occurrence (use `:80` for default HTTP).
+It does not change the bind address or authenticate clients. Anyone who can
+reach the forward can read the page and JSON. Limit the local firewall to
+trusted devices and stop the tunnel with Ctrl+C when finished.
+
+在远端启动 TurnRadar，在本地电脑运行 SSH。把两条命令中的 `192.168.1.23`
+都换成本地电脑的局域网 IPv4 地址。手机访问 `http://本地电脑IP:8080/`。
+`--web-port` 固定远端回环端口；`--web-allow-host` 精确匹配浏览器地址栏中的
+IPv4 和端口，可重复指定。远端仍然只监听 `127.0.0.1`。这不是身份认证，
+请在本地防火墙中只允许可信设备访问转发端口。按 Ctrl+C 结束 SSH 转发。
+
 ### Terminal dashboard
 
 ```sh

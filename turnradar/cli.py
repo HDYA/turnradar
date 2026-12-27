@@ -1,4 +1,5 @@
 import argparse
+from ipaddress import IPv4Address
 import json
 from pathlib import Path
 import signal
@@ -32,6 +33,20 @@ def interval_seconds(value):
     return seconds
 
 
+def web_port(value):
+    if not value.isascii() or not value.isdecimal() or not 1 <= int(value) <= 65535:
+        raise ValueError
+    return int(value)
+
+
+def web_host(value):
+    address, _, port = value.partition(":")
+    ip = IPv4Address(address)
+    if ip.is_unspecified:
+        raise ValueError
+    return f"{ip}:{web_port(port)}"
+
+
 def parse(argv):
     parser = Options(add_help=False, allow_abbrev=False)
     parser.add_argument("-h", "--help", action="store_true")
@@ -43,6 +58,8 @@ def parse(argv):
     parser.add_argument("--list-homes", action="store_true")
     parser.add_argument("--json-file", type=Path)
     parser.add_argument("--web", action="store_true")
+    parser.add_argument("--web-port", type=web_port)
+    parser.add_argument("--web-allow-host", action="append", type=web_host, default=[])
     parser.add_argument("--tui", action="store_true")
     parser.add_argument("--tui-style", choices=TUI_STYLES)
     parser.add_argument("--tui-grid-columns", type=int)
@@ -55,6 +72,8 @@ def parse(argv):
     if "" in args.copilot_home or (home_options and (args.demo or args.hook_config)):
         raise ValueError
     if args.list_homes and (args.tui or args.web or args.json_file):
+        raise ValueError
+    if (args.web_port or args.web_allow_host) and (not args.web or args.hook_config):
         raise ValueError
     if args.demo:
         if args.hook_config:
@@ -150,7 +169,7 @@ def run(args, t, stop, key_fd=None):
             return 0
         if args.web:
             phase = "web_error"
-            web = Web(args.lang, t, args.interval)
+            web = Web(args.lang, t, args.interval, port=args.web_port or 0, allowed_hosts=args.web_allow_host)
         if args.tui:
             phase = "tui_error"
             terminal = Terminal()
@@ -231,6 +250,8 @@ def main():
         print(t["args"], t["usage"], sep="\n", file=sys.stderr)
         if any(arg.split("=", 1)[0] == "--interval" for arg in argv):
             print(t["interval_help"], file=sys.stderr)
+        if any(arg.split("=", 1)[0] in ("--web-port", "--web-allow-host") for arg in argv):
+            print(t["web_port_help"], t["web_host_help"], sep="\n", file=sys.stderr)
         if "--demo" in argv:
             print(t["demo_help"], file=sys.stderr)
         if any(arg.split("=", 1)[0] == "--tui-columns" for arg in argv):
