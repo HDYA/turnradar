@@ -81,7 +81,8 @@ class SortTests(unittest.TestCase):
             return {children: [], append(...items) { this.children.push(...items); },
                     replaceChildren(...items) { this.children = items; }};
           }
-          const document = {getElementById: id => nodes[id] ??= element(), createElement: element};
+          const document = {documentElement:{}, getElementById: id => nodes[id] ??= element(),
+                            createElement: element};
           const data = """ + view + """;
           const fetch = async () => ({ok:true, json:async () => data});
           let tick;

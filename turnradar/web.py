@@ -4,8 +4,18 @@ from pathlib import Path
 import re
 from threading import Thread
 
-from .display import STATUS_ORDER, rows
+from .display import STATUS_ORDER, catalog, rows
 from .monitor import ATTENTION
+
+
+WEB_MESSAGES = (
+    "attention", "sessions", "name", "status", "duration", "pane", "ascending", "descending",
+    "empty", "hint", "demo_hint", "connecting", "live", "disconnected", "updated",
+    "days", "hours", "minutes", "seconds", *STATUS_ORDER,
+    "no_events", "no_activity", "events_unavailable", "turn_stopped", "background_ended", "shells_gone",
+    "demo_notice", "metadata", "scan_error", "home_scan_error", "duplicate_session",
+    "storage", "busy", "handoff",
+)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -46,8 +56,11 @@ class Web:
     def __init__(self, lang, t, interval=1.0, *, port=0, allowed_hosts=()):
         self.t = t
         template = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
-        messages = {k: v for k, v in t.items() if k not in ("cwd", "dir", "time", "short_status")}
-        messages["status_order"] = STATUS_ORDER
+        messages = {}
+        for code in ("en", "zh-CN"):
+            labels = catalog(code)
+            messages[code] = {key: labels[key] for key in WEB_MESSAGES}
+        template = template.replace("@STATUS_ORDER@", json.dumps(STATUS_ORDER))
         template = template.replace("@INTERVAL_MS@", str(round(interval * 1000)))
         self.page = template.replace("@LANG@", lang).replace(
             "@MESSAGES@", json.dumps(messages, ensure_ascii=False)).encode()
@@ -58,7 +71,7 @@ class Web:
 
     def publish(self, snapshot, encoded, notices=()):
         view = {"updated": snapshot.updated_at, "rows": list(rows(snapshot, self.t)),
-                "notices": notices,
+                "notice_keys": notices, "notices": [self.t.get(key, key) for key in notices],
                 "attention": sum(s.status in ATTENTION for s in snapshot.sessions)}
         self.server.pages = {"/": self.page, "/sessions.json": encoded,
                              "/view.json": json.dumps(view, ensure_ascii=False).encode()}

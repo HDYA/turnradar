@@ -184,6 +184,18 @@ JSON、终端和网页共享同一快照。网页轮询（按毫秒取整）和�
   On SSH, forward the printed port from your own computer if needed, e.g.
   `ssh -N -L 43123:127.0.0.1:43123 user@host` (replace both ports and the host).
 
+### Choosing a web language
+
+Use **English / 简体中文** in the page header to switch languages without
+restarting the monitor. A new tab starts with `--lang` (English by default).
+The choice stays in that tab across live updates and, when session storage
+is available, page reloads. It does not change the terminal, other viewers
+or JSON exports. Session names and tmux labels stay as recorded.
+
+通过网页顶部的 **English / 简体中文** 选择界面语言，无需重启监测器。
+默认跟随 `--lang`（未指定时为英文）。切换不改变当前排序、终端、其他用户的页面
+或 JSON 导出。自动更新时保留所选语言；浏览器允许会话存储时，刷新本标签页也会保留。
+
 ### Sharing the web view through an SSH local forward
 
 By default `--web` listens on `127.0.0.1` with an automatically selected port

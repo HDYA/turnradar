@@ -198,7 +198,7 @@ def run(args, t, stop, key_fd=None):
                 collectors.pop(root).close()
             collectors = {root: collectors.get(root) or Collector(root, warn) for root in roots}
             snapshot = demo.collect() if demo else collect_snapshots(collectors, warn)
-            messages = [t["demo_notice"]] if args.demo else [t[key] for key in sorted(notices)]
+            notice_keys = ["demo_notice"] if args.demo else sorted(notices)
             encoded = snapshot.encode()
             if args.json_file:
                 phase = "file_error"
@@ -206,11 +206,12 @@ def run(args, t, stop, key_fd=None):
             view = sorted_snapshot(snapshot, args.sort)
             if web:
                 phase = "web_error"
-                web.publish(view, encoded, messages)
+                web.publish(view, encoded, notice_keys)
                 if first:
                     print(f"{t['url']}: {web.url}", flush=True)
             if terminal:
                 phase = "tui_error"
+                messages = [t[key] for key in notice_keys]
                 if args.tui_sort:
                     view = sorted_snapshot(snapshot, args.tui_sort)
                 labels = tui_text
