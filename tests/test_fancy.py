@@ -1,6 +1,8 @@
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
+import os
 import re
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -65,6 +67,41 @@ class FancyTests(unittest.TestCase):
         self.assertNotIn("\033", text)
         self.assertNotIn(item.id[:8], text)
         self.assertIn("没有在线会话", render(Snapshot(snap.updated_at, ()), catalog("zh-CN")))
+
+    def test_compact_identity_respects_both_field_orders(self):
+        for fields in (("id", "name"), ("name", "id")):
+            text = render(SNAP, catalog("en"), columns=95, height=10, fields=fields)
+            for session in SNAP.sessions:
+                values = {"id": session.id[:8], "name": session.name}
+                self.assertLess(text.index(values[fields[0]]), text.index(values[fields[1]]))
+
+    def test_web_address_takes_priority_over_title(self):
+        url = "http://127.0.0.1:43210/"
+        tiny = render(SNAP, catalog("en"), url, columns=20, height=2)
+        self.assertIn(url, "".join(tiny.splitlines()[:2]))
+
+    def test_notices_fit_one_row_without_truncating_stderr(self):
+        t = catalog("en")
+
+        def discover(root, warn, uncertain):
+            warn("metadata")
+            return []
+
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, COPILOT_HOME=root), \
+                patch("turnradar.monitor.discover", discover), patch("turnradar.cli.Terminal") as terminal, \
+                redirect_stderr(io.StringIO()) as diagnostics:
+            terminal.return_value.tty = True
+            terminal.return_value.columns = 40
+            terminal.return_value.height = 7
+            stop = Mock()
+            stop.is_set.side_effect = [False, True]
+            self.assertEqual(run(parse(["--tui", "--tui-style=fancy"]), t, stop), 0)
+            frame = terminal.return_value.show.call_args.args[0]
+            self.assertIn(t["metadata"], diagnostics.getvalue())
+            visible = re.sub(r"\033\[[0-9;]+m", "", frame)
+            self.assertIn(t["metadata"][:15], visible)
+            self.assertTrue(all(width(line) <= 40 for line in visible.splitlines()))
+            self.assertIn(t["empty"], frame)
 
     def test_refresh_sorts_only_cards_and_keeps_paths_private(self):
         first = Snapshot(SNAP.updated_at, (SNAP.sessions[4], SNAP.sessions[0]))

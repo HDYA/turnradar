@@ -27,11 +27,13 @@ def summary(values, fields, limit):
     if not fields:
         return " " * limit
     key = next((k for k in fields if k in ("name", "id")), fields[0])
-    tail = ""
-    if key == "name" and "id" in fields and limit >= len(values["id"]) + 6:
-        tail = "  " + values["id"]
-    text = clip(values[key], limit - len(tail), suffix=key in ("cwd", "tmux"))
-    return text + " " * max(0, limit - width(text) - len(tail)) + tail
+    if "id" in fields and "name" in fields and limit >= len(values["id"]) + 6:
+        short = values["id"]
+        name = clip(values["name"], limit - len(short) - 2)
+        gap = " " * (limit - len(short) - width(name))
+        return short + gap + name if key == "id" else name + gap + short
+    text = clip(values[key], limit, suffix=key in ("cwd", "tmux"))
+    return text + " " * (limit - width(text))
 
 
 def card(session, row, t, size, top, detail, color, depth, combine_pane):
@@ -112,9 +114,11 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, c
     size = columns or 80
     sessions = snapshot.sessions
     count = len(sessions)
-    lines = [header(snapshot, t, size, color)]
-    if url:
-        lines.extend(url_lines(url, columns))
+    lines = list(url_lines(url, columns)) if url else []
+    if height is not None and height <= len(lines):
+        return "\n".join(lines[-height:]) if height > 0 else ""
+    if height is None or height > len(lines) + 1:
+        lines.insert(0, header(snapshot, t, size, color))
     if not sessions:
         lines.append(clip(t["empty"], size))
         return "\n".join(lines)
