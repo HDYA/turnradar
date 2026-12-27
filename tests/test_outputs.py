@@ -9,7 +9,7 @@ import sys
 import tempfile
 from threading import Event, Thread
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -213,6 +213,62 @@ class OutputTests(unittest.TestCase):
                 self.assertEqual(writer.call_args.args[1], snap.encode())
                 web.return_value.publish.assert_called_once_with(snap, snap.encode(), [])
 
+    def test_tui_sort_groups_states_by_elapsed_time_and_breaks_ties_by_full_id(self):
+        def row(suffix, status, since=None):
+            return Session(SNAP.sessions[0].id[:-1] + suffix, suffix, status, since)
+
+        two_hours = "2026-12-01T08:04:30.000Z"
+        minutes_59 = "2026-12-01T09:05:30.000Z"
+        snap = Snapshot(SNAP.updated_at, (
+            row("2", "waiting_input"), row("3", "error", two_hours),
+            row("4", "waiting_input", minutes_59), row("5", "waiting_permission", minutes_59),
+            row("6", "waiting_input", two_hours), row("7", "waiting_input", two_hours),
+            row("1", "unknown"), row("8", "idle", two_hours), row("9", "working", minutes_59),
+        ))
+        for flags, expected in (([], "234567189"), (["--tui-sort", "status-duration"], "567423981"),
+                                (["--tui-sort=id"], "123456789")):
+            with self.subTest(flags=flags), redirect_stdout(io.StringIO()) as stdout, \
+                    patch("turnradar.cli.Collector.collect", return_value=snap):
+                args = parse(["--tui", "--tui-columns", "name", *flags])
+                stop = Event()
+                stop.wait = lambda _: stop.set()
+                self.assertEqual(run(args, catalog("en"), stop), 0)
+                self.assertEqual(stdout.getvalue().splitlines()[2:-1], list(expected))
+
+    def test_tui_sort_by_hidden_directory_refreshes_only_the_terminal(self):
+        def row(suffix, cwd):
+            return Session(SNAP.sessions[0].id[:-1] + suffix, suffix, "working", None, cwd=cwd)
+
+        shared = "/example/a/project"
+        other = "/example/z/project"
+        first = Snapshot(SNAP.updated_at, (row("1", None), row("2", other),
+                                           row("4", shared), row("3", shared)))
+        second = Snapshot(SNAP.updated_at, (row("1", shared), *first.sessions[1:]))
+        encoded = [first.encode(), second.encode()]
+        for tty, fields, columns in ((True, "name", 80), (True, "name,cwd", 6),
+                                     (False, "name,cwd", None)):
+            with self.subTest(tty=tty, fields=fields), redirect_stdout(io.StringIO()), \
+                    patch("turnradar.cli.Web") as web, patch("turnradar.cli.export") as writer, \
+                    patch("turnradar.cli.export_path"), \
+                    patch("turnradar.cli.Terminal") as terminal, \
+                    patch("turnradar.cli.Collector.collect", side_effect=[first, second]):
+                terminal.return_value.tty = tty
+                terminal.return_value.columns = columns
+                web.return_value.url = "http://127.0.0.1:1234/"
+                args = parse(["--web", "--json-file", "out", "--tui", "--tui-columns", fields,
+                              "--tui-sort", "cwd", "--tui-color", "on", "--lang", "zh-CN"])
+                stop = Mock()
+                stop.is_set.side_effect = [False, False, True]
+                self.assertEqual(run(args, catalog(args.lang), stop), 0)
+                frames = [call.args[0] for call in terminal.return_value.show.call_args_list]
+                for frame, order in zip(frames, ("3421", "1342"), strict=True):
+                    expected = [f"\033[32m{name}\033[0m" if tty else name for name in order]
+                    self.assertEqual(frame.splitlines()[-4:], expected)
+                self.assertEqual([call.args[1] for call in writer.call_args_list], encoded)
+                self.assertEqual([call.args for call in web.return_value.publish.call_args_list],
+                                 [(first, encoded[0], []), (second, encoded[1], [])])
+                self.assertEqual([first.encode(), second.encode()], encoded)
+
     def test_selected_columns_fit_when_optional_fields_are_omitted(self):
         row = Session(SNAP.sessions[0].id, "编译", "waiting_input", None,
                       Location("work" * 12, "test", "%42"), cwd="/example/" * 8 + "项目")
@@ -285,6 +341,16 @@ class OutputTests(unittest.TestCase):
             self.assertIn("Usage:", cli("--help").stdout)
             self.assertIn("用法", cli("--help", "--lang", "zh-CN").stdout)
             self.assertIn("--tui-columns", cli("--help").stdout)
+            for lang, detail in (("en", "full session ID"), ("zh-CN", "完整会话 ID")):
+                help_text = cli("--help", "--lang", lang).stdout
+                self.assertIn("--tui-sort", help_text)
+                self.assertIn(detail, help_text)
+                for flags in (("--tui", "--tui-sort=duration"), ("--web", "--tui-sort", "id"),
+                              ("--tui", "--tui-sort")):
+                    bad = cli("--lang", lang, *flags)
+                    self.assertEqual(bad.returncode, 2)
+                    self.assertIn("status-duration", bad.stderr)
+                    self.assertIn(detail, bad.stderr)
             for fields in ("", "name,,cwd", "tmux,tmux", "name,unknown"):
                 bad = cli("--tui", "--tui-columns", fields, "--lang", "zh-CN")
                 self.assertEqual(bad.returncode, 2)
