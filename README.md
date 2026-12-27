@@ -226,8 +226,8 @@ fit. Redirected output always omits `cwd`; selecting only `cwd` requires a TTY.
 The table is monochrome by default (`--tui-color off`). Use `--tui-color on`
 to color the status label, or the first nonblank cell if the status column
 is hidden. Permission requests are yellow, questions magenta, errors red,
-working green, background waits blue, idle cyan and unknown gray. Colors are terminal-only; redirected
-output stays plain.
+working green, background waits mint green, idle cyan and unknown gray.
+Redirected output stays plain.
 
 默认英文；指定 `--lang zh-CN` 可切换帮助、诊断、终端和网页。请在运行 Copilot
 的机器上启动监测器。未启用钩子时，在线会话显示为“未知”；启用后新开或自行恢复
@@ -239,7 +239,7 @@ TurnRadar，不影响 Copilot。重定向输入或输出时不监听 `q`。语�
 将 `tmux` 换成 `cwd` 可改为显示工作目录。重定向时不输出工作目录。
 表格默认单色（`--tui-color off`）。`--tui --tui-color on` 为状态文字着色；
 状态列隐藏时，改为首个非空白单元格着色。黄色表示等待授权，紫色表示等待回答，
-红色表示错误，绿色表示工作中，蓝色表示等待后台，青色表示空闲，灰色表示未知。重定向时不着色。
+红色表示错误，绿色表示工作中，薄荷绿表示等待后台，青色表示空闲，灰色表示未知。重定向时不着色。
 
 ### Sorting terminal rows
 

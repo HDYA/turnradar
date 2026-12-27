@@ -22,9 +22,7 @@ def style(text, code, color):
 
 
 def badge(text, state, color):
-    # Use bright backgrounds with dark lettering except on gray.
-    code = STATE_COLORS[state]
-    return style(text, "97;100" if state == "unknown" else f"30;{code + 70}", color)
+    return style(text, STATE_COLORS[state][1], color)
 
 
 def state_label(state, t, limit):

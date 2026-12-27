@@ -9,8 +9,16 @@ import unicodedata
 
 
 TUI_COLUMNS = ("id", "status", "duration", "name", "cwd", "tmux")
-STATE_COLORS = {"working": 32, "waiting_background": 34, "idle": 36, "waiting_permission": 33,
-                "waiting_input": 35, "error": 31, "unknown": 90}
+# ANSI foreground and contrasting badge style. Palette entry 121 is mint (#87ffaf).
+STATE_COLORS = {
+    "working": ("32", "30;102"),
+    "waiting_background": ("38;5;121", "30;48;5;121"),
+    "idle": ("36", "30;106"),
+    "waiting_permission": ("33", "30;103"),
+    "waiting_input": ("35", "30;105"),
+    "error": ("31", "30;101"),
+    "unknown": ("90", "97;100"),
+}
 STATUS_ORDER = ("waiting_permission", "waiting_input", "error", "working",
                 "waiting_background", "idle", "unknown")
 
@@ -296,7 +304,7 @@ def table_widths(table, columns, t, *, automatic):
 
 
 def paint(text, state):
-    return f"\033[{STATE_COLORS[state]}m{text}\033[0m"
+    return f"\033[{STATE_COLORS[state][0]}m{text}\033[0m"
 
 
 def url_lines(url, columns):
