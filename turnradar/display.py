@@ -44,7 +44,7 @@ EN = {
     "working": "Working",
     "waiting_input": "Waiting for input",
     "waiting_permission": "Waiting for permission",
-    "short_status": {"waiting_input": "Input", "waiting_permission": "Permit"},
+    "short_status": {"waiting_input": ("Input", "Ask"), "waiting_permission": ("Permit", "Perm")},
     "error": "Error",
     "empty": "No live sessions",
     "live": "Live",
@@ -83,7 +83,7 @@ ZH = {
     "time": "时长", "cwd": "工作目录", "dir": "目录", "pane": "窗格",
     "unknown": "未知", "idle": "空闲", "working": "工作中",
     "waiting_input": "等待回答", "waiting_permission": "等待授权", "error": "错误",
-    "short_status": {"waiting_input": "待回答", "waiting_permission": "待授权"},
+    "short_status": {"waiting_input": ("待回答", "回答"), "waiting_permission": ("待授权", "授权")},
     "empty": "没有在线会话", "live": "实时更新", "connecting": "正在连接…",
     "disconnected": "更新中断，正在重试。上次数据可能已过期。",
     "updated": "更新于", "attention": "需要关注", "sessions": "在线会话",
@@ -173,6 +173,15 @@ def table_widths(table, columns, t, *, automatic):
     def overflow():
         return sum(sizes.values()) + 2 * (len(sizes) - 1) - columns
 
+    def compact_waits(limit):
+        for row in table[1:]:
+            if width(row["status"]) > limit:
+                for label in t["short_status"].get(row["state"], ()):
+                    row["status"] = label
+                    if width(label) <= limit:
+                        break
+        return max(width(row["status"]) for row in table)
+
     if columns is None or overflow() <= 0:
         return sizes
 
@@ -181,15 +190,21 @@ def table_widths(table, columns, t, *, automatic):
     if "duration" in sizes and overflow() > 0:
         table[0]["duration"] = t["time"]
         sizes["duration"] = max(width(row["duration"]) for row in table)
-    # Keep the end of explicitly selected locations before dropping a column.
-    for key, label in (("tmux", t["pane"]), ("cwd", t["dir"])):
-        if key in sizes and overflow() > 0:
-            sizes[key] = max(width(label), sizes[key] - overflow())
-            if sizes[key] < width(table[0][key]):
-                table[0][key] = label
-    for key in ("tmux", "cwd"):
-        if len(sizes) > 1 and overflow() > 0:
-            sizes.pop(key, None)
+    if not automatic and "status" in sizes and overflow() > 0:
+        sizes["status"] = compact_waits(min(columns, 6))
+    if "tmux" in sizes and overflow() > 0:
+        # Reserve the ellipsis and the complete pane ID, not just its last digits.
+        minimum = max(len(row["pane_id"]) + 1 for row in table[1:])
+        sizes["tmux"] = max(width(t["pane"]), minimum, sizes["tmux"] - overflow())
+        cwd_savings = max(0, sizes.get("cwd", 0) - width(t["dir"]))
+        if len(sizes) > 1 and overflow() > cwd_savings:
+            del sizes["tmux"]
+    if "cwd" in sizes and overflow() > 0:
+        sizes["cwd"] -= overflow()
+        if sizes["cwd"] < width(t["dir"]) and len(sizes) > 1:
+            del sizes["cwd"]
+        elif sizes["cwd"] < width(t["cwd"]):
+            table[0]["cwd"] = t["dir"]
 
     # Avoid clipping both wait labels to the same prefix.
     name_width = sizes.get("name", 0)
@@ -197,10 +212,7 @@ def table_widths(table, columns, t, *, automatic):
         sizes["name"] = min(name_width, 8)
     if "status" in sizes and overflow() > 0:
         limit = max(6, sizes["status"] - overflow())
-        for row in table[1:]:
-            if width(row["status"]) > limit:
-                row["status"] = t["short_status"].get(row["state"], row["status"])
-        sizes["status"] = min(limit, max(width(row["status"]) for row in table))
+        sizes["status"] = min(limit, compact_waits(limit))
     if "name" in sizes:
         sizes["name"] = min(name_width, 4)
     for key in ("duration", "name", "status"):
@@ -227,6 +239,7 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None):
             table.append({"id": row["short"], "state": row["status"], "status": row["label"],
                           "duration": row["duration"],
                           "name": plain(row["name"]), "tmux": plain(row["pane"]),
+                          "pane_id": session.tmux.pane if session.tmux else "",
                           "cwd": plain(session.cwd or "—") if show_cwd else ""})
         widths = table_widths(table, columns, t, automatic=fields is None)
         for row in table:

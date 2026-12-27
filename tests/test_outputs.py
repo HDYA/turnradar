@@ -166,6 +166,34 @@ class OutputTests(unittest.TestCase):
                 self.assertTrue(text.splitlines()[-1].endswith(tail))
                 self.assertEqual("编译" in text, "name" in spec)
 
+    def test_selected_tmux_preserves_distinct_pane_ids_before_path_prefixes(self):
+        sessions = tuple(Session(f"{i:08x}" + SNAP.sessions[0].id[8:], "Review", "idle", None,
+                                 Location("desk", "repo", f"%{i}"), cwd="/example/work/project")
+                         for i in (1011, 2011))
+        for lang in ("en", "zh-CN"):
+            text = render(Snapshot(SNAP.updated_at, sessions), catalog(lang), columns=32,
+                          fields=("name", "cwd", "tmux"))
+            for row, session in zip(text.splitlines()[2:], sessions):
+                self.assertIn("Review", row)
+                self.assertIn("project", row)
+                self.assertTrue(row.endswith(session.tmux.pane))
+                self.assertLessEqual(width(row), 32)
+
+    def test_selected_columns_reuse_space_and_distinguish_waits(self):
+        sessions = tuple(Session(f"{i:08x}" + SNAP.sessions[0].id[8:], "Build", status, None,
+                                 Location("dev", "test", f"%{i}"), cwd=path)
+                         for i, (status, path) in enumerate((
+                             ("waiting_permission", "/home/project"), ("waiting_input", "/home/object"))))
+        snap = Snapshot(SNAP.updated_at, sessions)
+        compact = render(snap, catalog("en"), columns=32, fields=("name", "status", "cwd"))
+        self.assertIn("/home/project", compact)
+        self.assertIn("Permit", compact)
+        narrow = render(snap, catalog("en"), columns=17, fields=("name", "cwd", "tmux"))
+        self.assertIn("…project", narrow)
+        self.assertIn("object", narrow)
+        tiny = render(snap, catalog("zh-CN"), columns=4, fields=("status",))
+        self.assertEqual(tiny.splitlines()[-2:], ["授权", "回答"])
+
     def test_tui_preserves_diagnostics_across_refresh_and_exit(self):
         def unavailable(root, warn, uncertain):
             warn("metadata")
