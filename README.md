@@ -67,8 +67,20 @@ turnradar --web --lang zh-CN
 turnradar --json-file sessions.json --tui --web --lang zh-CN
 ```
 
-Only the requested outputs start. One scan and one reducer produce a shared
-snapshot approximately once a second. **Ctrl+C** quits the monitor alone.
+Only the requested outputs start. TurnRadar scans immediately, then waits
+one second between updates by default. **Ctrl+C** quits the monitor alone.
+
+Use `turnradar --interval 0.5 --json-file sessions.json --tui --web` to share
+one snapshot across all outputs about twice a second. `--interval SECONDS`
+also controls browser polling (rounded to milliseconds) and how long the page
+waits before reporting stalled updates. Hooks still record events between scans.
+The range is 0.01–2147483.647 seconds to prevent busy polling and browser
+timer overflow.
+
+`--interval 0.5` 表示每次刷新后等半秒再采集。启动时立即采集，默认间隔 1 秒；
+JSON、终端和网页共享同一快照。网页轮询（按毫秒取整）和断线判断也随之调整。
+间隔限于 0.01–2147483.647 秒，以防忙循环和浏览器计时器溢出。等待期间钩子
+照常记录事件，按 Ctrl+C 可立即结束等待。
 
 - **File:** the parent directory must exist. Use a dedicated filename: each
   update replaces it atomically with a private UTF-8 file (mode `0600`).
