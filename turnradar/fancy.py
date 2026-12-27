@@ -25,8 +25,9 @@ def badge(text, state, color):
     return style(text, STATE_COLORS[state][1], color)
 
 
-def state_label(state, t, limit):
-    labels = (t[state], *t["short_status"].get(state, ()))
+def state_label(row, t, limit):
+    state = row["status"]
+    labels = (row["label"], t[state], *t["short_status"].get(state, ()))
     for label in labels:
         if width(label) <= limit:
             return label
@@ -71,6 +72,8 @@ def card(session, row, t, size, top, detail, color, depth, combine_pane, zoom):
               "tmux": plain(row["pane"]), "status": t[state]}
     if "cwd" in detail:
         values["cwd"] = plain(session.cwd or "—")
+    if depth <= 3 and session.evidence:
+        values["status"] = state_label(row, t, size - (2 if depth == 1 else 4))
     if depth == 1:
         text = " " + summary(values, top + detail, size - 2) if size > 1 else ""
         return [badge(marker, state, color) + text]
@@ -82,7 +85,7 @@ def card(session, row, t, size, top, detail, color, depth, combine_pane, zoom):
     elapsed = ""
     if "duration" in top:
         elapsed = " " + clip(values["duration"], inner - (10 if "status" in top else 5)) + " "
-    label = state_label(state, t, inner - width(elapsed) - 4) if "status" in top else ""
+    label = state_label(row, t, inner - width(elapsed) - 4) if "status" in top else ""
     tab = f" {marker} {label} " if label else f" {marker} "
     bar = "─" * (inner - width(tab) - width(elapsed))
     lines = [edge("╭─") + badge(tab, state, color) + edge(bar) + elapsed + edge("─╮")]
@@ -97,7 +100,7 @@ def card(session, row, t, size, top, detail, color, depth, combine_pane, zoom):
     for key in detail:
         text = clip(values[key], inner, suffix=key in ("cwd", "tmux"))
         if key == "status":
-            text = state_label(state, t, inner)
+            text = state_label(row, t, inner)
         padding = " " * (inner - width(text))
         if key == "id" and combine_pane and session.tmux and len(padding) >= len(session.tmux.pane) + 2:
             limit = len(padding) - 2

@@ -82,6 +82,12 @@ EN = {
     "tui_error": "Cannot write to the terminal.",
     "url": "Local view",
     "hint": "Unknown: no reliable activity yet. Enable hooks for new turns.",
+    "no_events": "No events yet",
+    "no_activity": "No main turn activity yet",
+    "events_unavailable": "Events unavailable",
+    "turn_stopped": "Main turn ended",
+    "background_ended": "Background work ended",
+    "shells_gone": "Inferred: no shell running",
     "exit": "Ctrl+C to quit",
     "key_exit": "q or Ctrl+C to quit",
     "name": "Session",
@@ -148,6 +154,12 @@ ZH = {
     "tui_error": "无法写入终端。",
     "url": "本地网页",
     "hint": "未知：尚无可靠的活动证据。启用钩子可观察新回合。",
+    "no_events": "尚未收到事件",
+    "no_activity": "尚无主回合活动",
+    "events_unavailable": "无法读取事件",
+    "turn_stopped": "主回合已结束",
+    "background_ended": "后台任务已结束",
+    "shells_gone": "推断：未发现运行中的 Shell",
     "exit": "按 Ctrl+C 退出",
     "key_exit": "按 q 或 Ctrl+C 退出",
     "name": "会话", "id": "短 ID", "status": "状态", "duration": "持续时间",
@@ -208,9 +220,12 @@ def rows(snapshot, t):
     ids = short_ids(snapshot.sessions)
     for s in snapshot.sessions:
         pane = s.tmux
+        label = t[s.status]
+        if s.evidence:
+            label += " · " + t[s.evidence]
         yield {
             "id": s.id, "short": ids[s.id], "name": s.name or "#" + ids[s.id],
-            "status": s.status, "label": t[s.status],
+            "status": s.status, "label": label,
             "duration": duration(s.status_since, snapshot.updated_at, t),
             "pane": f"{pane.session}:{pane.window} {pane.pane}" if pane else "—",
         }
@@ -262,6 +277,12 @@ def table_widths(table, columns, t, *, automatic):
     if columns is None or overflow() <= 0:
         return sizes
 
+    if "status" in sizes:
+        for row in table[1:]:
+            row["status"] = t[row["state"]]
+        sizes["status"] = max(width(row["status"]) for row in table)
+        if overflow() <= 0:
+            return sizes
     if automatic:
         del sizes["tmux"]
     if "duration" in sizes and overflow() > 0:
