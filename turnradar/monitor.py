@@ -49,6 +49,33 @@ class Snapshot:
         return (json.dumps(self.data(), ensure_ascii=False) + "\n").encode("utf-8")
 
 
+def collect_snapshots(collectors, warn):
+    if len(collectors) == 1:
+        return next(iter(collectors.values())).collect()
+    sessions = {}
+    updated = None
+    for collector in collectors.values():
+        try:
+            snapshot = collector.collect()
+        except OSError:
+            warn("scan_error")
+            continue
+        updated = snapshot.updated_at
+        for session in snapshot.sessions:
+            # A copied home can have the same UUID. Never combine unrelated event streams.
+            if session.id in sessions:
+                warn("duplicate_session")
+                continue
+            sessions[session.id] = session
+    if updated is None:
+        raise OSError
+    return Snapshot(updated, tuple(sorted(sessions.values(), key=session_order)))
+
+
+def session_order(session):
+    return session.status not in ATTENTION, session.id
+
+
 def export(path: Path, contents: bytes):
     temp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
     try:
@@ -278,5 +305,5 @@ class Collector:
                 panes[pane] = location(pane)
             sessions.append(Session(candidate.sid, candidate.name, status, since, panes.get(pane),
                                     cwd=candidate.cwd, evidence=evidence))
-        sessions.sort(key=lambda s: (s.status not in ATTENTION, s.id))
+        sessions.sort(key=session_order)
         return Snapshot(iso(now), tuple(sessions))

@@ -1,6 +1,6 @@
 from collections import Counter
 
-from .display import clip, paint, table_lines, url_lines, width
+from .display import clip, paint, scan_label, table_lines, url_lines, width
 from .monitor import ATTENTION
 
 
@@ -24,7 +24,7 @@ def header(snapshot, t, columns, color, spare):
     if width(totals + live) <= columns:
         totals += live
     if spare is None or spare >= 3:
-        yield clip(title, columns)
+        yield clip(title + scan_label(t, columns - width(title)), columns)
     yield clip(totals, columns)
 
     if columns < 5 or (spare is not None and spare < 5):
