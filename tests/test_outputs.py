@@ -3,6 +3,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,64 @@ SNAP = Snapshot("2026-12-01T10:04:30.000Z", (
 
 
 class OutputTests(unittest.TestCase):
+    def test_status_colors_preserve_plain_text_and_reset_per_cell(self):
+        states = ("working", "idle", "waiting_permission", "waiting_input", "error", "unknown")
+        snap = Snapshot(SNAP.updated_at, tuple(
+            Session(f"{i:08x}" + SNAP.sessions[0].id[8:], "编译 \t", state, None, cwd=CWD)
+            for i, state in enumerate(states)))
+        for lang in ("en", "zh-CN"):
+            t = catalog(lang)
+            for columns, fields in ((120, None), (34, ("id", "status", "name")), (12, ("name",))):
+                with self.subTest(lang=lang, columns=columns):
+                    plain = render(snap, t, columns=columns, fields=fields)
+                    colored = render(snap, t, columns=columns, fields=fields, color=True)
+                    self.assertEqual(re.sub(r"\033\[[0-9;]+m", "", colored), plain)
+                    spans = re.findall(r"\033\[([0-9;]+)m([^\033\n]+)\033\[0m", colored)
+                    self.assertEqual(len(spans), len(states))
+                    self.assertEqual(len({code for code, _ in spans}), len(states))
+                    if fields is None:
+                        self.assertEqual([label for _, label in spans], [t[state] for state in states])
+
+    def test_color_skips_blank_cells_when_status_is_hidden(self):
+        session = Session(SNAP.sessions[0].id, "\t", "idle", None)
+        text = render(Snapshot(SNAP.updated_at, (session,)), catalog("en"),
+                      fields=("name", "id"), color=True)
+        self.assertIn("\033[36maa790327\033[0m", text)
+
+    def test_tui_color_is_opt_in_and_never_redirected(self):
+        for flags, tty, colored in (([], True, False), (["--tui-color=off"], True, False),
+                                    (["--tui-color", "on"], True, True), (["--tui-color=on"], False, False)):
+            with self.subTest(flags=flags, tty=tty), patch("turnradar.cli.Terminal") as terminal, \
+                    patch("turnradar.cli.Collector.collect", return_value=SNAP):
+                terminal.return_value.tty = tty
+                terminal.return_value.columns = 100
+                stop = Event()
+                stop.wait = lambda _: stop.set()
+                self.assertEqual(run(parse(["--tui", *flags]), catalog("en"), stop), 0)
+                frame = terminal.return_value.show.call_args.args[0]
+                self.assertEqual("\033[" in frame, colored)
+                self.assertIn("Waiting for permission", frame)
+        with self.assertRaises(ValueError):
+            parse(["--web", "--tui-color", "on"])
+
+    def test_color_refresh_does_not_change_other_outputs(self):
+        idle = Snapshot(SNAP.updated_at, (Session(SNAP.sessions[0].id, NAME, "idle", None),))
+        with patch("turnradar.cli.Collector.collect", side_effect=[SNAP, idle]), \
+                patch("turnradar.cli.Terminal") as terminal, patch("turnradar.cli.export") as writer, \
+                patch("turnradar.cli.Web") as web, redirect_stdout(io.StringIO()):
+            terminal.return_value.tty = True
+            terminal.return_value.columns = 100
+            stop = Event()
+            stop.wait = lambda _: terminal.return_value.show.call_count == 2 and stop.set()
+            args = parse(["--tui", "--tui-color=on", "--tui-columns=status", "--web", "--json-file=out"])
+            self.assertEqual(run(args, catalog("en"), stop), 0)
+            frames = [call.args[0] for call in terminal.return_value.show.call_args_list]
+            self.assertIn("\033[33mWaiting for permission\033[0m", frames[0])
+            self.assertIn("\033[36mIdle\033[0m", frames[1])
+            for i, snap in enumerate((SNAP, idle)):
+                self.assertEqual(writer.call_args_list[i].args[1], snap.encode())
+                self.assertEqual(web.return_value.publish.call_args_list[i].args, (snap, snap.encode(), []))
+
     def test_atomic_replace_and_empty_array(self):
         empty = Snapshot(SNAP.updated_at, ()).encode()
         full = SNAP.encode()
@@ -197,13 +256,14 @@ class OutputTests(unittest.TestCase):
                 terminal.return_value.columns = columns
                 web.return_value.url = "http://127.0.0.1:1234/"
                 args = parse(["--web", "--json-file", "out", "--tui", "--tui-columns", fields,
-                              "--tui-sort", "cwd", "--lang", "zh-CN"])
+                              "--tui-sort", "cwd", "--tui-color", "on", "--lang", "zh-CN"])
                 stop = Mock()
                 stop.is_set.side_effect = [False, False, True]
                 self.assertEqual(run(args, catalog(args.lang), stop), 0)
                 frames = [call.args[0] for call in terminal.return_value.show.call_args_list]
-                self.assertEqual([frame.splitlines()[-4:] for frame in frames],
-                                 [list("3421"), list("1342")])
+                for frame, order in zip(frames, ("3421", "1342"), strict=True):
+                    expected = [f"\033[32m{name}\033[0m" if tty else name for name in order]
+                    self.assertEqual(frame.splitlines()[-4:], expected)
                 self.assertEqual([call.args[1] for call in writer.call_args_list], encoded)
                 self.assertEqual([call.args for call in web.return_value.publish.call_args_list],
                                  [(first, encoded[0], []), (second, encoded[1], [])])

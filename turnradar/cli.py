@@ -24,10 +24,11 @@ def parse(argv):
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--tui", action="store_true")
     parser.add_argument("--tui-columns")
+    parser.add_argument("--tui-color", choices=("on", "off"))
     parser.add_argument("--tui-sort", choices=TUI_SORTS)
     parser.add_argument("--hook-config", action="store_true")
     args = parser.parse_args(argv)
-    if args.tui_sort is not None and not args.tui:
+    if not args.tui and (args.tui_color is not None or args.tui_sort is not None):
         raise ValueError
     if args.tui_columns is not None:
         fields = tuple(key.strip() for key in args.tui_columns.split(","))
@@ -113,7 +114,8 @@ def run(args, t, stop):
                 phase = "tui_error"
                 view = sorted_snapshot(snapshot, args.tui_sort)
                 frame = render(view, t, web.url if web else None, terminal.columns,
-                               show_cwd=terminal.tty, fields=args.tui_columns)
+                               show_cwd=terminal.tty, fields=args.tui_columns,
+                               color=terminal.tty and args.tui_color == "on")
                 terminal.show("\n".join([*messages, frame]) if terminal.tty else frame)
             first = False
             stop.wait(1)
@@ -143,6 +145,8 @@ def main():
         print(t["args"], t["usage"], sep="\n", file=sys.stderr)
         if any(arg.split("=", 1)[0] == "--tui-columns" for arg in argv):
             print(t["columns_help"], file=sys.stderr)
+        if any(arg.split("=", 1)[0] == "--tui-color" for arg in argv):
+            print(t["color_help"], file=sys.stderr)
         if any(arg.split("=", 1)[0] == "--tui-sort" for arg in argv):
             print(t["sort_help"], file=sys.stderr)
         return 2
