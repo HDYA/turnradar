@@ -130,14 +130,15 @@ class FancyTests(unittest.TestCase):
 
     def test_background_wait_has_a_distinct_badge_without_requesting_attention(self):
         snap = Snapshot(SNAP.updated_at, (
-            Session("00112233", "Build", "waiting_background", None), SNAP.sessions[4]))
+            SNAP.sessions[3], Session("00112233", "Build", "waiting_background", None), SNAP.sessions[4]))
         for lang, label in (("en", "Waiting for background"), ("zh-CN", "等待后台")):
             t = catalog(lang)
             text = render(snap, t, columns=144, height=28, color=True, grid_columns=2)
             self.assertIn(f"0 {t['attention']}", text)
             self.assertIn(f"◷ {label}", text)
             self.assertIn(f"○ {t['idle']}", text)
-            self.assertEqual(len(set(re.findall(r"\033\[\d+;(10\d)m[ ▀▄█]*[▀▄█]", text))), 2)
+            blocks = re.findall(r"\033\[\d+;(10\d|48;5;\d+)m[ ▀▄█]*[▀▄█]", text)
+            self.assertEqual(len(set(blocks)), 3)
 
     def test_compact_cards_keep_identities_and_report_overflow(self):
         for columns, height in ((20, 10), (80, 8), (80, 11), (98, 13)):

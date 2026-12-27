@@ -35,7 +35,7 @@ class DashboardTests(unittest.TestCase):
                     colors = set()
                     for session in SNAP.sessions:
                         row, = [line for line in colored.splitlines() if session.id[:8] in line]
-                        marker = re.search(r"\033\[(\d+)m(\S)\033\[0m", row)
+                        marker = re.search(r"\033\[(\d+|38;5;\d+)m(\S)\033\[0m", row)
                         self.assertIsNotNone(marker)
                         markers.add(marker[2])
                         colors.add(marker[1])
