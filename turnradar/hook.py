@@ -1,5 +1,6 @@
 """The isolated hook entry point. No imports from the session's working directory."""
 
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import re
 import sqlite3
 import stat
 import sys
+import tempfile
 from typing import NamedTuple
 
 
@@ -21,7 +23,7 @@ EVENTS = {
     "errorOccurred": "error",
     "notification": "notice",
     "postToolUse": "progress",
-    "subagentStart": "background_start",
+    "subagentStart": "agent_start",
     "subagentStop": "background_end",
 }
 
@@ -81,7 +83,7 @@ def shell_event(progress, data):
             match = re.fullmatch(r"<command with shellId: ([^<>]+?) (?:is still running after "
                                  r"\d+ seconds|moved to background for a new user message)\.[^<>]*>", tail)
         if match:
-            return background(progress.sid, progress.at, "background_start", "shell", match[1])
+            return background(progress.sid, progress.at, "shell_start", "shell", match[1])
     elif tool in ("read_bash", "stop_bash"):
         shell = args.get("shellId")
         if not isinstance(shell, str) or not shell:
@@ -164,13 +166,30 @@ def connect(root, *, monitor=False):
     return db
 
 
+def busy(error):
+    return str(error) in ("database is locked", "database is busy", "database table is locked")
+
+
+def insert(db, events):
+    db.executemany("INSERT OR IGNORE INTO events VALUES (?, ?, ?, ?, ?)", events)
+
+
 def record(root, event, *additional):
-    db = connect(root)
+    events = (event, *additional)
     try:
-        with db:
-            db.executemany("INSERT OR IGNORE INTO events VALUES (?, ?, ?, ?, ?)", (event, *additional))
-    finally:
-        db.close()
+        with closing(connect(root)) as db, db:
+            insert(db, events)
+    except sqlite3.OperationalError as error:
+        if not busy(error):
+            raise
+        # Keep the hook bounded. Publish the whole normalized batch or none of it.
+        temp = tempfile.NamedTemporaryFile(dir=root / "turnradar", prefix="pending-", delete=False)
+        try:
+            with temp:
+                temp.write(json.dumps(events).encode())
+            os.replace(temp.name, temp.name + ".json")
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
 
 
 def main():
