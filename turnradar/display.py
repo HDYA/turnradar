@@ -5,14 +5,17 @@ import unicodedata
 
 
 TUI_COLUMNS = ("id", "status", "duration", "name", "cwd", "tmux")
+STATE_COLORS = {"working": 32, "idle": 36, "waiting_permission": 33,
+                "waiting_input": 35, "error": 31, "unknown": 90}
 
 
 EN = {
-    "usage": "Usage: turnradar [--json-file PATH] [--tui [--tui-columns LIST]] [--web] [--lang en|zh-CN]",
+    "usage": "Usage: turnradar [--json-file PATH] [--tui [--tui-columns LIST] [--tui-color on|off]] [--web] [--lang en|zh-CN]",
     "intro": "Know when it's your turn. Monitor local Copilot CLI sessions (read-only).",
     "file_help": "Atomically update a private UTF-8 JSON file.",
     "tui_help": "Refresh the terminal in place. Ctrl+C stops only TurnRadar.",
     "columns_help": "With --tui, list columns once each, in display order: " + ",".join(TUI_COLUMNS),
+    "color_help": "With --tui, color session states on interactive terminals only (default: off).",
     "cwd_tty": "Working directories require an interactive terminal. Select another column too.",
     "web_help": "Serve an auto-updating page on loopback.",
     "lang_help": "Select the interface language (default: en).",
@@ -56,11 +59,12 @@ EN = {
     "seconds": "s", "minutes": "m", "hours": "h", "days": "d",
 }
 ZH = {
-    "usage": "用法：turnradar [--json-file PATH] [--tui [--tui-columns LIST]] [--web] [--lang en|zh-CN]",
+    "usage": "用法：turnradar [--json-file PATH] [--tui [--tui-columns LIST] [--tui-color on|off]] [--web] [--lang en|zh-CN]",
     "intro": "轮到你时，一目了然。只读监测本机 Copilot CLI 会话。",
     "file_help": "原子更新仅当前用户可读写的 UTF-8 JSON 文件。",
     "tui_help": "在终端原地刷新。Ctrl+C 只退出 TurnRadar。",
     "columns_help": "配合 --tui，按显示顺序选择列，不可重复：" + ",".join(TUI_COLUMNS),
+    "color_help": "配合 --tui，仅在交互式终端为会话状态着色（默认 off）。",
     "cwd_tty": "工作目录只在交互式终端显示。重定向时请至少选择一个其他列。",
     "web_help": "在本机回环地址提供自动刷新的网页。",
     "lang_help": "选择界面语言（默认 en）。",
@@ -97,7 +101,8 @@ def catalog(lang):
 
 def help_text(t):
     options = [("--json-file PATH", "file_help"), ("--tui", "tui_help"),
-               ("--tui-columns LIST", "columns_help"), ("--web", "web_help"),
+               ("--tui-columns LIST", "columns_help"), ("--tui-color on|off", "color_help"),
+               ("--web", "web_help"),
                ("--lang en|zh-CN", "lang_help"), ("--hook-config", "hook_help"),
                ("-h, --help", "help_help")]
     return "\n".join([t["intro"], "", t["usage"], ""] +
@@ -226,14 +231,21 @@ def table_widths(table, columns, t, *, automatic):
     return {key: min(size, columns) for key, size in sizes.items()}
 
 
-def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None):
-    lines = [f"TurnRadar  ·  {t['updated']} {snapshot.updated_at}  ·  {t['exit']}"]
+def paint(text, state):
+    return f"\033[{STATE_COLORS[state]}m{text}\033[0m"
+
+
+def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, color=False):
+    def fit(line):
+        return clip(line, columns) if columns is not None else line
+
+    lines = [fit(f"TurnRadar  ·  {t['updated']} {snapshot.updated_at}  ·  {t['exit']}")]
     if url:
         # The loopback URL is ASCII. Wrap rather than elide the port.
         chunk = columns or len(url)
         lines.extend(url[i:i + chunk] for i in range(0, len(url), chunk))
     if not snapshot.sessions:
-        lines.append(t["empty"])
+        lines.append(fit(t["empty"]))
     else:
         headings = {key: t["pane" if key == "tmux" else key] for key in fields or TUI_COLUMNS
                     if key != "cwd" or show_cwd}
@@ -245,16 +257,20 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None):
                           "pane_id": plain(session.tmux.pane) if session.tmux else "",
                           "cwd": plain(session.cwd or "—") if show_cwd else ""})
         widths = table_widths(table, columns, t, automatic=fields is None)
+        color_key = "status" if "status" in widths else next(iter(widths), None)
         for row in table:
             cells = []
             for key, size in widths.items():
                 cell = clip(row[key], size, suffix=key in ("cwd", "tmux") and row is not headings)
-                cells.append(cell + " " * (size - width(cell)))
+                if key == next(reversed(widths)):
+                    cell = cell.rstrip()
+                padding = size - width(cell)
+                if color and cell and row is not headings and key == color_key:
+                    cell = paint(cell, row["state"])
+                cells.append(cell + " " * padding)
             lines.append("  ".join(cells).rstrip())
         if any(s.status == "unknown" for s in snapshot.sessions):
-            lines.append(t["hint"])
-    if columns is not None:
-        lines = [clip(line, columns) for line in lines]
+            lines.append(fit(t["hint"]))
     return "\n".join(lines)
 
 
