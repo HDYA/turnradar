@@ -143,14 +143,15 @@ def run(args, t, stop, key_fd=None):
             if terminal:
                 phase = "tui_error"
                 view = sorted_snapshot(snapshot, args.tui_sort)
-                columns = terminal.columns
-                tui_messages = messages
-                if terminal.tty:
-                    tui_messages = [clip(message, columns) for message in messages]
-                if dashboard and terminal.tty:
-                    options["height"] = terminal.height - len(tui_messages)
-                frame = render_tui(view, tui_text, web.url if web else None, columns, **options)
-                terminal.show("\n".join([*tui_messages, frame]) if terminal.tty else frame)
+                # Retry layout once if the viewport changed while rendering.
+                for _ in range(2):
+                    columns, height = terminal.columns, terminal.height
+                    tui_messages = [clip(message, columns) for message in messages] if terminal.tty else []
+                    if dashboard and terminal.tty:
+                        options["height"] = height - len(tui_messages)
+                    frame = render_tui(view, tui_text, web.url if web else None, columns, **options)
+                    if terminal.show("\n".join([*tui_messages, frame]), layout_size=(columns, height)):
+                        break
             first = False
             wait_for_refresh(stop, args.interval, key_fd)
     except (OSError, UnicodeError) as error:

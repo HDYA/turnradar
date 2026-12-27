@@ -359,12 +359,15 @@ class Terminal:
     def invalidate(self):
         self._size = None
 
-    def show(self, content):
+    def show(self, content, *, layout_size=None):
         if not self.tty:
             print(content, flush=True)
-            return
+            return True
 
         size = shutil.get_terminal_size()
+        if layout_size is not None and size != layout_size:
+            self.invalidate()
+            return False
         lines = content.splitlines()[:size.lines]
         if self._size != size:
             self._size = size
@@ -378,6 +381,7 @@ class Terminal:
         if output:
             print(output, end="", flush=True)
         self._lines = lines
+        return True
 
     def close(self):
         if self._winch is not None:

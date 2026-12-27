@@ -2,10 +2,13 @@ from contextlib import redirect_stdout
 import io
 import os
 import signal
+from threading import Event
 import unittest
 from unittest.mock import patch
 
-from turnradar.display import Terminal
+from turnradar.cli import TUI_STYLES, parse, run
+from turnradar.display import Terminal, catalog, render, width
+from turnradar.monitor import Snapshot
 
 
 class TerminalTests(unittest.TestCase):
@@ -56,6 +59,25 @@ class TerminalTests(unittest.TestCase):
         signal.raise_signal(signal.SIGWINCH)
         self.assertIn("first\nsecond", self.draw("first\nsecond"))
         self.assertEqual(self.draw("first\nsecond"), "")
+
+    def test_resize_before_write_reflows_without_a_second_scan(self):
+        snapshot = Snapshot("2026-12-01T10:04:30.000Z", ())
+        stop = Event()
+        stop.wait = lambda _: stop.set()
+
+        def shrink(*args, **kwargs):
+            frame = render(*args, **kwargs)
+            os.environ["COLUMNS"] = "38"
+            return frame
+
+        with patch.dict(os.environ, COLUMNS="160", LINES="9"), \
+                patch.dict(TUI_STYLES, plain=shrink), \
+                patch("turnradar.cli.Collector.collect", return_value=snapshot) as collect:
+            self.assertEqual(run(parse(["--tui"]), catalog("en"), stop), 0)
+        collect.assert_called_once()
+        frame = self.stream.getvalue().split("\033[2J")[-1].split("\033[?25h")[0]
+        self.assertTrue(all(width(line) <= 38 for line in frame.splitlines()))
+        self.assertEqual(frame.splitlines()[1], "No live sessions")
 
     def test_redirected_output_keeps_complete_snapshots(self):
         with redirect_stdout(io.StringIO()) as stream:
