@@ -56,6 +56,8 @@ can prevent delivery. A missing event cannot be reconstructed.
 turnradar --help
 turnradar --json-file sessions.json
 turnradar --tui
+turnradar --tui --tui-columns id,status,name,tmux
+turnradar --tui --tui-columns name,status,cwd --lang zh-CN
 turnradar --web
 turnradar --json-file sessions.json --tui --web
 turnradar --lang zh-CN --help
@@ -88,9 +90,23 @@ snapshot approximately once a second. **Ctrl+C** quits the monitor alone.
   On SSH, forward the printed port from your own computer if needed, e.g.
   `ssh -N -L 43123:127.0.0.1:43123 user@host` (replace both ports and the host).
 
+### Choosing terminal columns
+
+Use `--tui-columns` with `--tui` to select and order columns. Choose any
+nonempty subset of `id,status,duration,name,cwd,tmux`, separated by commas
+with no duplicates. For example, `id,status,name` hides both locations;
+`name,cwd,tmux` shows both. Omit the option to keep the automatic layout.
+The selection affects only the terminal, not JSON or the web view.
+
+On narrow screens, selected locations are shortened from the left to retain
+the directory suffix or pane ID. Columns may still be dropped if they cannot
+fit. Redirected output always omits `cwd`; selecting only `cwd` requires a TTY.
+
 默认英文；指定 `--lang zh-CN` 可切换帮助、诊断、终端和网页。请在运行 Copilot
 的机器上启动监测器。未启用钩子时，在线会话显示为“未知”；启用后新开或自行恢复
 会话即可接收状态。按 Ctrl+C 只退出监测器。语言不影响 JSON。
+`--tui --tui-columns id,status,name,tmux` 按顺序显示短 ID、状态、会话名和窗格。
+将 `tmux` 换成 `cwd` 可改为显示工作目录。重定向时不输出工作目录。
 
 ## Snapshot v1
 

@@ -5,7 +5,7 @@ import signal
 import sys
 from threading import Event
 
-from .display import Terminal, catalog, help_text, render
+from .display import TUI_COLUMNS, Terminal, catalog, help_text, render
 from .hook import configuration, home
 from .monitor import Collector, export
 from .web import Web
@@ -23,8 +23,14 @@ def parse(argv):
     parser.add_argument("--json-file", type=Path)
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--tui", action="store_true")
+    parser.add_argument("--tui-columns")
     parser.add_argument("--hook-config", action="store_true")
     args = parser.parse_args(argv)
+    if args.tui_columns is not None:
+        fields = tuple(key.strip() for key in args.tui_columns.split(","))
+        if not args.tui or len(set(fields)) != len(fields) or not set(fields).issubset(TUI_COLUMNS):
+            raise ValueError
+        args.tui_columns = fields
     if not args.help and not (args.hook_config or args.json_file or args.tui or args.web):
         raise ValueError
     return args
@@ -48,6 +54,10 @@ def export_path(path, root):
 
 
 def run(args, t, stop):
+    if args.tui_columns == ("cwd",) and not sys.stdout.isatty():
+        print(t["cwd_tty"], file=sys.stderr)
+        return 2
+
     def report(key, error=None):
         suffix = f" (errno {error.errno})" if error and error.errno else ""
         print(f"TurnRadar: {t[key]}{suffix}", file=sys.stderr, flush=True)
@@ -99,7 +109,7 @@ def run(args, t, stop):
             if terminal:
                 phase = "tui_error"
                 frame = render(snapshot, t, web.url if web else None, terminal.columns,
-                               show_cwd=terminal.tty)
+                               show_cwd=terminal.tty, fields=args.tui_columns)
                 terminal.show("\n".join([*messages, frame]) if terminal.tty else frame)
             first = False
             stop.wait(1)
@@ -127,6 +137,8 @@ def main():
                                           for i in range(len(argv)))
         t = catalog("zh-CN" if zh else "en")
         print(t["args"], t["usage"], sep="\n", file=sys.stderr)
+        if any(arg.split("=", 1)[0] == "--tui-columns" for arg in argv):
+            print(t["columns_help"], file=sys.stderr)
         return 2
     t = catalog(args.lang)
     if args.help:

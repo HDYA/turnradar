@@ -4,11 +4,16 @@ import sys
 import unicodedata
 
 
+TUI_COLUMNS = ("id", "status", "duration", "name", "cwd", "tmux")
+
+
 EN = {
-    "usage": "Usage: turnradar [--json-file PATH] [--tui] [--web] [--lang en|zh-CN]",
+    "usage": "Usage: turnradar [--json-file PATH] [--tui [--tui-columns LIST]] [--web] [--lang en|zh-CN]",
     "intro": "Know when it's your turn. Monitor local Copilot CLI sessions (read-only).",
     "file_help": "Atomically update a private UTF-8 JSON file.",
     "tui_help": "Refresh the terminal in place. Ctrl+C stops only TurnRadar.",
+    "columns_help": "With --tui, list columns once each, in display order: " + ",".join(TUI_COLUMNS),
+    "cwd_tty": "Working directories require an interactive terminal. Select another column too.",
     "web_help": "Serve an auto-updating page on loopback.",
     "lang_help": "Select the interface language (default: en).",
     "hook_help": "Print opt-in user hook configuration and exit.",
@@ -51,10 +56,12 @@ EN = {
     "seconds": "s", "minutes": "m", "hours": "h", "days": "d",
 }
 ZH = {
-    "usage": "用法：turnradar [--json-file PATH] [--tui] [--web] [--lang en|zh-CN]",
+    "usage": "用法：turnradar [--json-file PATH] [--tui [--tui-columns LIST]] [--web] [--lang en|zh-CN]",
     "intro": "轮到你时，一目了然。只读监测本机 Copilot CLI 会话。",
     "file_help": "原子更新仅当前用户可读写的 UTF-8 JSON 文件。",
     "tui_help": "在终端原地刷新。Ctrl+C 只退出 TurnRadar。",
+    "columns_help": "配合 --tui，按显示顺序选择列，不可重复：" + ",".join(TUI_COLUMNS),
+    "cwd_tty": "工作目录只在交互式终端显示。重定向时请至少选择一个其他列。",
     "web_help": "在本机回环地址提供自动刷新的网页。",
     "lang_help": "选择界面语言（默认 en）。",
     "hook_help": "输出可选的用户级钩子配置并退出。",
@@ -89,7 +96,8 @@ def catalog(lang):
 
 
 def help_text(t):
-    options = [("--json-file PATH", "file_help"), ("--tui", "tui_help"), ("--web", "web_help"),
+    options = [("--json-file PATH", "file_help"), ("--tui", "tui_help"),
+               ("--tui-columns LIST", "columns_help"), ("--web", "web_help"),
                ("--lang en|zh-CN", "lang_help"), ("--hook-config", "hook_help"),
                ("-h, --help", "help_help")]
     return "\n".join([t["intro"], "", t["usage"], ""] +
@@ -159,7 +167,7 @@ def clip(value, limit, *, suffix=False):
     return value
 
 
-def table_widths(table, columns, t):
+def table_widths(table, columns, t, *, automatic):
     sizes = {key: max(width(row[key]) for row in table) for key in table[0]}
 
     def overflow():
@@ -168,37 +176,42 @@ def table_widths(table, columns, t):
     if columns is None or overflow() <= 0:
         return sizes
 
-    del sizes["pane"]
-    if overflow() > 0:
+    if automatic:
+        del sizes["tmux"]
+    if "duration" in sizes and overflow() > 0:
         table[0]["duration"] = t["time"]
         sizes["duration"] = max(width(row["duration"]) for row in table)
-    if "cwd" in sizes and overflow() > 0:
-        sizes["cwd"] -= overflow()
-        if sizes["cwd"] < width(t["dir"]):
-            del sizes["cwd"]
-        elif sizes["cwd"] < width(t["cwd"]):
-            table[0]["cwd"] = t["dir"]
+    # Keep the end of explicitly selected locations before dropping a column.
+    for key, label in (("tmux", t["pane"]), ("cwd", t["dir"])):
+        if key in sizes and overflow() > 0:
+            sizes[key] = max(width(label), sizes[key] - overflow())
+            if sizes[key] < width(table[0][key]):
+                table[0][key] = label
+    for key in ("tmux", "cwd"):
+        if len(sizes) > 1 and overflow() > 0:
+            sizes.pop(key, None)
 
     # Avoid clipping both wait labels to the same prefix.
-    name_width = sizes["name"]
-    sizes["name"] = min(name_width, 8)
-    if overflow() > 0:
+    name_width = sizes.get("name", 0)
+    if "name" in sizes:
+        sizes["name"] = min(name_width, 8)
+    if "status" in sizes and overflow() > 0:
         limit = max(6, sizes["status"] - overflow())
         for row in table[1:]:
             if width(row["status"]) > limit:
                 row["status"] = t["short_status"].get(row["state"], row["status"])
         sizes["status"] = min(limit, max(width(row["status"]) for row in table))
-    sizes["name"] = min(name_width, 4)
+    if "name" in sizes:
+        sizes["name"] = min(name_width, 4)
     for key in ("duration", "name", "status"):
-        if overflow() > 0:
-            del sizes[key]
+        if len(sizes) > 1 and overflow() > 0:
+            sizes.pop(key, None)
     if "name" in sizes:
         sizes["name"] = min(name_width, sizes["name"] - overflow())
-    sizes["id"] = min(sizes["id"], columns)
-    return sizes
+    return {key: min(size, columns) for key, size in sizes.items()}
 
 
-def render(snapshot, t, url=None, columns=None, *, show_cwd=True):
+def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None):
     lines = [f"TurnRadar  ·  {t['updated']} {snapshot.updated_at}  ·  {t['exit']}"]
     if url:
         # The loopback URL is ASCII. Wrap rather than elide the port.
@@ -207,20 +220,19 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True):
     if not snapshot.sessions:
         lines.append(t["empty"])
     else:
-        headings = {key: t[key] for key in ("id", "status", "duration", "name", "cwd", "pane")}
-        if not show_cwd:
-            del headings["cwd"]
+        headings = {key: t["pane" if key == "tmux" else key] for key in fields or TUI_COLUMNS
+                    if key != "cwd" or show_cwd}
         table = [headings]
         for session, row in zip(snapshot.sessions, rows(snapshot, t)):
             table.append({"id": row["short"], "state": row["status"], "status": row["label"],
                           "duration": row["duration"],
-                          "name": plain(row["name"]), "pane": plain(row["pane"]),
+                          "name": plain(row["name"]), "tmux": plain(row["pane"]),
                           "cwd": plain(session.cwd or "—") if show_cwd else ""})
-        widths = table_widths(table, columns, t)
+        widths = table_widths(table, columns, t, automatic=fields is None)
         for row in table:
             cells = []
             for key, size in widths.items():
-                cell = clip(row[key], size, suffix=key == "cwd" and row is not headings)
+                cell = clip(row[key], size, suffix=key in ("cwd", "tmux") and row is not headings)
                 cells.append(cell + " " * (size - width(cell)))
             lines.append("  ".join(cells).rstrip())
         if any(s.status == "unknown" for s in snapshot.sessions):
