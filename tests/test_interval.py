@@ -1,6 +1,5 @@
 from contextlib import redirect_stderr, redirect_stdout
 import io
-import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -83,23 +82,29 @@ class IntervalTests(unittest.TestCase):
           (async () => {
             await new Promise(setImmediate);
             console.log(next.delay, nodes.signal.className);
-            for (const step of [1, 2, 3, 4, 5]) {
+            async function tick() {
               now += next.delay;
-              if (step === 5) updated = "recovered";
               await next.callback();
               console.log(next.delay, nodes.signal.className);
             }
+            for (let i = 0; i < 64 && nodes.signal.className === "live"; i++) await tick();
+            updated = "recovered";
+            await tick();
+            console.log(nodes.updated.textContent);
           })();
         """
-        for seconds in (.125, 6, 2147483.647):
-            with self.subTest(seconds=seconds):
-                web = Web("en", catalog("en"), seconds)
+        for options, delay in (([], 1000), (["--interval", ".125"], 125),
+                               (["--interval", "6"], 6000), (["--interval", "2147483.647"], 2147483647)):
+            with self.subTest(options=options):
+                args = parse(["--web", *options])
+                web = Web(args.lang, catalog(args.lang), args.interval)
                 self.addCleanup(web.close)
                 script = web.page.decode().split("<script>")[1].split("</script>")[0]
                 result = subprocess.run(["node", "-"], input=harness + script + drive, text=True,
                                         capture_output=True, check=True, timeout=5)
-                states = ["live"] * 6
-                if seconds >= 6:
-                    states[4] = "disconnected"
-                self.assertEqual(result.stdout.splitlines(),
-                                 [f"{round(seconds * 1000)} {state}" for state in states])
+                *online, stalled, recovered, timestamp = result.stdout.splitlines()
+                self.assertGreaterEqual(len(online), 2)
+                self.assertEqual(online, [f"{delay} live"] * len(online))
+                self.assertEqual(stalled, f"{delay} disconnected")
+                self.assertEqual(recovered, f"{delay} live")
+                self.assertIn("recovered", timestamp)
