@@ -68,7 +68,14 @@ turnradar --json-file sessions.json --tui --web --lang zh-CN
 ```
 
 Only the requested outputs start. TurnRadar scans immediately, then waits
-one second between updates by default. **Ctrl+C** quits the monitor alone.
+one second between updates by default. Press **q** (no Enter) in either
+interactive TUI, or **Ctrl+C**, to stop TurnRadar and its outputs, not Copilot.
+Redirected input or output disables the quit key.
+
+To keep a tmux pane open after quitting, start a shell with `tmux new -s turnradar`,
+then run `turnradar --tui` inside it. Running the monitor as the pane's only
+command closes the pane when it exits. To leave the monitor running, detach
+with **Ctrl+B**, then **D** (default tmux bindings).
 
 Use `turnradar --interval 0.5 --json-file sessions.json --tui --web` to share
 one snapshot across all outputs about twice a second. `--interval SECONDS`
@@ -146,7 +153,10 @@ output stays plain.
 
 默认英文；指定 `--lang zh-CN` 可切换帮助、诊断、终端和网页。请在运行 Copilot
 的机器上启动监测器。未启用钩子时，在线会话显示为“未知”；启用后新开或自行恢复
-会话即可接收状态。按 Ctrl+C 只退出监测器。语言不影响 JSON。
+会话即可接收状态。两种交互式终端界面都可按 `q`（无需回车）或 Ctrl+C 退出
+TurnRadar，不影响 Copilot。重定向输入或输出时不监听 `q`。语言不影响 JSON。
+使用 tmux 时，先执行 `tmux new -s turnradar`，再在其中运行 `turnradar --tui`，
+退出后就会返回 shell。若只想离开并保留监测器，默认按 Ctrl+B 再按 `d`。
 `--tui --tui-columns id,status,name,tmux` 按顺序显示短 ID、状态、会话名和窗格。
 将 `tmux` 换成 `cwd` 可改为显示工作目录。重定向时不输出工作目录。
 表格默认单色（`--tui-color off`）。`--tui --tui-color on` 为状态文字着色；

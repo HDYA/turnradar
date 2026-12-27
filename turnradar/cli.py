@@ -8,6 +8,7 @@ from threading import Event
 from .dashboard import render as render_dashboard
 from .display import TUI_COLUMNS, TUI_SORTS, Terminal, catalog, help_text, render, sorted_snapshot
 from .hook import configuration, home
+from .keyboard import quit_key, wait_for_refresh
 from .monitor import Collector, export
 from .web import Web
 
@@ -68,7 +69,7 @@ def export_path(path, root):
     return dest
 
 
-def run(args, t, stop):
+def run(args, t, stop, key_fd=None):
     if args.tui_columns == ("cwd",) and not sys.stdout.isatty():
         print(t["cwd_tty"], file=sys.stderr)
         return 2
@@ -108,6 +109,7 @@ def run(args, t, stop):
             terminal = Terminal()
             dashboard = args.tui_style == "dashboard"
             render_tui = render_dashboard if dashboard else render
+            tui_text = t | {"exit": t["key_exit"]} if key_fd is not None else t
             color = terminal.tty and (args.tui_color == "on" if args.tui_color else dashboard)
             options = dict(show_cwd=terminal.tty, fields=args.tui_columns, color=color)
         first = True
@@ -130,10 +132,10 @@ def run(args, t, stop):
                 view = sorted_snapshot(snapshot, args.tui_sort)
                 if dashboard and terminal.tty:
                     options["height"] = terminal.height - len(messages)
-                frame = render_tui(view, t, web.url if web else None, terminal.columns, **options)
+                frame = render_tui(view, tui_text, web.url if web else None, terminal.columns, **options)
                 terminal.show("\n".join([*messages, frame]) if terminal.tty else frame)
             first = False
-            stop.wait(args.interval)
+            wait_for_refresh(stop, args.interval, key_fd)
     except (OSError, UnicodeError) as error:
         failure = (phase, error if isinstance(error, OSError) else None)
     finally:
@@ -179,4 +181,5 @@ def main():
     stop = Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
-    return run(args, t, stop)
+    with quit_key(args.tui) as key_fd:
+        return run(args, t, stop, key_fd)
