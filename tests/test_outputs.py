@@ -1,4 +1,5 @@
 from contextlib import redirect_stderr, redirect_stdout
+from http.client import HTTPConnection
 import io
 import json
 import os
@@ -185,6 +186,66 @@ class OutputTests(unittest.TestCase):
                     self.assertEqual(view["notices"], [t["metadata"]])
                 with urlopen(web.url + "sessions.json", timeout=2) as response:
                     self.assertEqual(response.read(), empty.encode())
+
+    def test_forwarded_web_host_is_opt_in_and_exact_for_every_endpoint(self):
+        forwarded = "192.168.1.23:43857"
+        default_http = "192.168.1.25"
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled), redirect_stdout(io.StringIO()) as out:
+                stop = Event()
+
+                def check(_):
+                    url = out.getvalue().split()[-1]
+                    self.assertTrue(url.startswith("http://127.0.0.1:"))
+                    conn = HTTPConnection("127.0.0.1", int(url.rstrip("/").rsplit(":", 1)[1]), timeout=2)
+                    self.addCleanup(conn.close)
+
+                    def get(path, *hosts):
+                        conn.putrequest("GET", path, skip_host=True)
+                        for host in hosts:
+                            conn.putheader("Host", host)
+                        conn.endheaders()
+                        response = conn.getresponse()
+                        return response.status, response.read()
+
+                    for path in ("/", "/view.json", "/sessions.json"):
+                        local = get(path, "localhost:9999")
+                        self.assertEqual(local[0], 200)
+                        for host in (forwarded, default_http, f"{default_http}:80"):
+                            self.assertEqual(get(path, host), local if enabled else (403, b""))
+                    for hosts in ((), ("192.168.1.23",), ("192.168.1.23:43858",), ("192.168.1.24:43857",),
+                                  ("192.168.1.23.example:43857",), ("localhost", forwarded)):
+                        self.assertEqual(get("/sessions.json", *hosts), (403, b""))
+                    stop.set()
+
+                stop.wait = check
+                flags = ["--web-allow-host", forwarded, "--web-allow-host", f"{default_http}:80"] if enabled else []
+                self.assertEqual(run(parse(["--demo", "--web", *flags]), catalog("en"), stop), 0)
+
+    def test_web_port_conflict_fails_instead_of_choosing_another_destination(self):
+        t = catalog("en")
+        existing = Web("en", t)
+        self.addCleanup(existing.close)
+        port = str(existing.server.server_port)
+        stop = Event()
+        stop.wait = lambda _: stop.set()
+        with redirect_stderr(io.StringIO()) as err, redirect_stdout(io.StringIO()) as out:
+            args = parse(["--web", "--demo", "--web-port", port])
+            self.assertEqual(run(args, t, stop), 1)
+            self.assertIn(t["web_error"], err.getvalue())
+            self.assertFalse(out.getvalue())
+
+    def test_web_forward_options_require_web_and_literal_addresses(self):
+        for flag in ("--web-port=43857", "--web-allow-host=192.168.1.23:43857"):
+            with self.assertRaises(ValueError):
+                parse(["--tui", flag])
+        for host in ("*", "0.0.0.0:43857", "https://192.168.1.23:43857", "192.168.1.23:0",
+                     "192.168.1.23:65536", "192.168.1.23:80/path", "192.168.1.23:"):
+            with self.subTest(host=host), self.assertRaises(ValueError):
+                parse(["--web", "--web-allow-host", host])
+        for port in ("0", "65536", "1.5"):
+            with self.assertRaises(ValueError):
+                parse(["--web", "--web-port", port])
 
     def test_tui_columns_select_and_order_only_terminal_fields(self):
         session = Session(SNAP.sessions[0].id, "Build", "working", SNAP.sessions[0].status_since,
