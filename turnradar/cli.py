@@ -90,15 +90,18 @@ def run(args, t, stop, key_fd=None):
         return 1
     warned = set()
     notices = set()
+    web = terminal = None
 
     def warn(key):
         notices.add(key)
         if key not in warned:
             report(key)
+            if terminal and sys.stderr.isatty():
+                # A diagnostic on the same screen may have moved or scrolled it.
+                terminal.invalidate()
             warned.add(key)
 
     collector = Collector(home(), warn)
-    web = terminal = None
     failure = None
     try:
         if args.json_file:
@@ -140,14 +143,15 @@ def run(args, t, stop, key_fd=None):
             if terminal:
                 phase = "tui_error"
                 view = sorted_snapshot(snapshot, args.tui_sort)
-                columns = terminal.columns
-                tui_messages = messages
-                if style == "fancy" and terminal.tty:
-                    tui_messages = [clip(message, columns) for message in messages]
-                if dashboard and terminal.tty:
-                    options["height"] = terminal.height - len(tui_messages)
-                frame = render_tui(view, tui_text, web.url if web else None, columns, **options)
-                terminal.show("\n".join([*tui_messages, frame]) if terminal.tty else frame)
+                # Retry layout once if the viewport changed while rendering.
+                for _ in range(2):
+                    columns, height = terminal.columns, terminal.height
+                    tui_messages = [clip(message, columns) for message in messages] if terminal.tty else []
+                    if dashboard and terminal.tty:
+                        options["height"] = height - len(tui_messages)
+                    frame = render_tui(view, tui_text, web.url if web else None, columns, **options)
+                    if terminal.show("\n".join([*tui_messages, frame]), layout_size=(columns, height)):
+                        break
             first = False
             wait_for_refresh(stop, args.interval, key_fd)
     except (OSError, UnicodeError) as error:
