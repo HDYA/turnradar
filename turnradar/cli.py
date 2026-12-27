@@ -9,7 +9,7 @@ from threading import Event
 from .dashboard import render as render_dashboard
 from .demo import Demo
 from .discovery import discover_homes
-from .display import TUI_COLUMNS, TUI_SORTS, Terminal, catalog, clip, help_text, plain, render, sorted_snapshot
+from .display import SORTS, TUI_COLUMNS, Terminal, catalog, clip, help_text, plain, render, sorted_snapshot
 from .fancy import render as render_fancy
 from .hook import configuration, home
 from .keyboard import quit_key, wait_for_refresh
@@ -65,7 +65,9 @@ def parse(argv):
     parser.add_argument("--tui-grid-columns", type=int)
     parser.add_argument("--tui-columns")
     parser.add_argument("--tui-color", choices=("on", "off"))
-    parser.add_argument("--tui-sort", choices=TUI_SORTS)
+    order = parser.add_mutually_exclusive_group()
+    order.add_argument("--sort", choices=SORTS)
+    order.add_argument("--tui-sort", choices=SORTS)
     parser.add_argument("--hook-config", action="store_true")
     args = parser.parse_args(argv)
     home_options = args.copilot_home or args.discover_homes or args.list_homes
@@ -80,6 +82,8 @@ def parse(argv):
             raise ValueError
         if not (args.web or args.json_file):
             args.tui = True
+    if args.sort and (not (args.tui or args.web) or args.hook_config):
+        raise ValueError
     if not args.tui and (args.tui_style or args.tui_color or args.tui_sort):
         raise ValueError
     if args.tui_grid_columns is not None and (args.tui_style != "fancy" or args.tui_grid_columns < 1):
@@ -199,14 +203,16 @@ def run(args, t, stop, key_fd=None):
             if args.json_file:
                 phase = "file_error"
                 export(dest, encoded)
+            view = sorted_snapshot(snapshot, args.sort)
             if web:
                 phase = "web_error"
-                web.publish(snapshot, encoded, messages)
+                web.publish(view, encoded, messages)
                 if first:
                     print(f"{t['url']}: {web.url}", flush=True)
             if terminal:
                 phase = "tui_error"
-                view = sorted_snapshot(snapshot, args.tui_sort)
+                if args.tui_sort:
+                    view = sorted_snapshot(snapshot, args.tui_sort)
                 labels = tui_text
                 if terminal.tty and roots and (not args.tui_columns or "cwd" in args.tui_columns):
                     labels = tui_text | {"scan_paths": " · ".join(plain(str(root)) for root in roots)}
@@ -258,8 +264,9 @@ def main():
             print(t["columns_help"], file=sys.stderr)
         if any(arg.split("=", 1)[0] == "--tui-color" for arg in argv):
             print(t["color_help"], file=sys.stderr)
-        if any(arg.split("=", 1)[0] == "--tui-sort" for arg in argv):
+        if any(arg.split("=", 1)[0] in ("--sort", "--tui-sort") for arg in argv):
             print(t["sort_help"], file=sys.stderr)
+            print(t["tui_sort_help"], file=sys.stderr)
         if any(arg.split("=", 1)[0] == "--tui-style" for arg in argv):
             print(t["style_help"], file=sys.stderr)
         if any(arg.split("=", 1)[0] == "--tui-grid-columns" for arg in argv):
