@@ -1,14 +1,16 @@
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import tempfile
 import time
 
-from .discovery import Location, discover, location
-from .hook import Event, PANE, connect
+from .discovery import Location, discover, location, owned_file, shells_gone
+from .hook import Event, PANE, SESSION_ID, busy, connect, insert
 
 
 def iso(ms):
@@ -56,19 +58,33 @@ def export(path: Path, contents: bytes):
         Path(temp.name).unlink(missing_ok=True)
 
 
+STARTS = ("background_start", "shell_start", "agent_start")
 ORDER = ("start", "prompt", "permission", "input", "progress", "answer",
-         "background_start", "background_end", "stop", "error", "end")
+         *STARTS, "background_end", "stop", "error", "end")
 ATTENTION = {"waiting_permission", "waiting_input", "error"}
 
 
-def reduce_events(events, lock_since=None):
+def valid_event(event):
+    return (isinstance(event.sid, str) and SESSION_ID.fullmatch(event.sid)
+            and event.kind in ORDER and type(event.at) is int and 0 < event.at < 253402300800000
+            and isinstance(event.ref, str) and (not event.ref or re.fullmatch("[0-9a-f]{64}", event.ref))
+            and (event.ref or event.kind not in (*STARTS, "background_end"))
+            and isinstance(event.pane, str)
+            and (not event.pane or PANE.fullmatch(event.pane)))
+
+
+def reduce_events(events, lock_since=None, *, live=None):
     status, since, pane = "unknown", None, ""
     blocked = False
     waits = {}
-    background = set()
+    background = {}
     # Replay in event time, not the order in which asynchronous hooks acquired SQLite.
     events = sorted(events, key=lambda e: (e.at, ORDER.index(e.kind), e.ref))
     prompts = {e.at for e in events if e.kind == "prompt"}
+    # Old hooks wrote shell starts with a progress row in the same transaction.
+    # Only use a one-to-one match for the legacy format.
+    legacy = Counter(e.at for e in events if e.kind == "background_start")
+    progress = Counter(e.at for e in events if e.kind == "progress") if legacy else {}
     resumed = (lock_since is not None and any(at > lock_since for at in prompts)
                and any(e.kind == "start" and e.at == lock_since for e in events))
     for event in events:
@@ -85,11 +101,12 @@ def reduce_events(events, lock_since=None):
         # Discovery already excludes prior locks. Refreshing this identity is not a response.
         if kind == "start" and status != "ended":
             continue
-        if kind in ("background_start", "background_end"):
-            if kind == "background_start":
-                background.add(event.ref)
+        if kind in STARTS or kind == "background_end":
+            if kind in STARTS:
+                background[event.ref] = kind == "shell_start" or (
+                    kind == "background_start" and legacy[event.at] == progress[event.at] == 1)
             else:
-                background.discard(event.ref)
+                background.pop(event.ref, None)
             if status not in ("idle", "waiting_background"):
                 continue
             new = "waiting_background" if background else "idle"
@@ -122,6 +139,9 @@ def reduce_events(events, lock_since=None):
                 new = "error" if blocked else "working"
         if new != status:
             status, since = new, None if new == "unknown" else iso(event.at)
+    if status == "waiting_background" and live and all(background.values()) and shells_gone(live):
+        # Absence proves neither success nor the time of completion.
+        return "idle", None, pane
     return status, since, pane
 
 
@@ -144,13 +164,46 @@ class Collector:
         events = []
         for row in rows:
             event = Event(*row)
-            if (event.kind not in ORDER or type(event.at) is not int
-                    or not isinstance(event.ref, str) or not isinstance(event.pane, str)
-                    or (event.pane and not PANE.fullmatch(event.pane))):
+            if not valid_event(event):
                 self.warn("handoff")
                 return []
             events.append(event)
         return events
+
+    def _replay_pending(self, db):
+        batches = {}
+        for path in (self.root / "turnradar").glob("pending-*.json"):
+            try:
+                raw, _ = owned_file(path, 4096)
+                rows = json.loads(raw)
+                if (not isinstance(rows, list) or not 1 <= len(rows) <= 2
+                        or any(not isinstance(row, list) or len(row) != len(Event._fields) for row in rows)):
+                    raise ValueError
+                events = [Event(*row) for row in rows]
+                if not all(valid_event(e) for e in events):
+                    raise ValueError
+                batches[path] = events
+            except FileNotFoundError:
+                continue  # Another monitor committed this batch.
+            except (OSError, ValueError, RecursionError):
+                self.warn("handoff")
+        if not batches:
+            return
+        try:
+            with db:
+                for events in batches.values():
+                    insert(db, events)
+        except sqlite3.OperationalError as error:
+            if not busy(error):
+                raise
+            self.warn("busy")
+            return
+        # Concurrent monitors and a crash after commit are safe: inserts are idempotent.
+        for path in batches:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                self.warn("storage")
 
     def _prune(self, db, live, uncertain, now):
         cutoff = now - 3600_000
@@ -181,6 +234,7 @@ class Collector:
         try:
             if not self.db:
                 self.db = connect(self.root, monitor=True)
+            self._replay_pending(self.db)
             with self.db as db:
                 if now >= self.cleanup_at:
                     self._prune(db, live, uncertain, now)
@@ -192,7 +246,7 @@ class Collector:
             self.close()
             if isinstance(error, OSError):
                 self.warn("storage")
-            elif str(error) in ("database is locked", "database is busy", "database table is locked"):
+            elif busy(error):
                 self.warn("busy")
             else:
                 self.warn("handoff")
@@ -206,7 +260,8 @@ class Collector:
         sessions = []
         panes = {}
         for candidate in live:
-            status, since, pane = reduce_events(events.get(candidate.sid, ()), candidate.since)
+            status, since, pane = reduce_events(events.get(candidate.sid, ()), candidate.since,
+                                               live=None if candidate.sid in uncertain else candidate)
             if status == "ended":
                 continue
             if pane and pane not in panes:

@@ -70,7 +70,9 @@ rm -- "${COPILOT_HOME:-$HOME/.copilot}/hooks/turnradar.json"
 The monitor never installs hooks automatically. The hook reads JSON on stdin,
 returns no output or decision, and does not contact a UI. Policy restrictions,
 disabled hooks, a sandbox that disallows local writes, or a missing interpreter
-can prevent delivery. A missing event cannot be reconstructed.
+can prevent delivery. A missing event cannot be reconstructed. If a SQLite
+writer is busy, the hook leaves the normalized batch for the next monitor scan
+instead of waiting for the UI.
 
 **Upgrading for background waits:** if your generated `turnradar.json` predates
 `subagentStart` or `shell_completed`, move the old file outside `hooks/` and
@@ -326,14 +328,28 @@ as needing attention. Starting a new turn does not forget pending jobs.
 TurnRadar pairs `subagentStart` / `subagentStop` by agent ID and recognizes
 Copilot CLI 1.0.129's shell ID markers in `postToolUse` and `shell_completed`
 (including `read_bash` and `stop_bash` results). Detached shells do not count.
-These markers are version-dependent: a missing start can look idle, and a
-missing completion can leave a wait until the session ends or resumes with a
-new lock. No process counts, terminal text or transcripts are used to guess.
+These markers are version-dependent: a missing start can look idle.
+
+On Linux, when **only shells** are outstanding after a main stop, TurnRadar
+checks the verified CLI's direct children across all threads. If none could
+have started since the current session lock, it shows `idle` with
+`status_since: null` until better evidence arrives.
+This does not invent a completion event or imply success. There is no age
+timeout. A possible child (even a later job or one from a shared CLI), unreadable process
+metadata, multiple owners or a pending agent keeps the wait. Other platforms
+rely on hooks. New hooks label shell and agent starts separately. For older
+records, one untyped start paired with one tool progress event in the same
+millisecond is treated as a shell; unrelated simultaneous events can coincide.
+Restart the monitor when upgrading. Existing background-aware hook
+configurations at the same installation path do not need regeneration.
 
 主回合停止后，如果仍有未结束的附着式 Shell 或直接子 Agent，显示为
 `waiting_background`（等待后台），不计入“需要关注”。主回合继续时恢复“工作中”。
-独立运行的 `detach` 进程不计入等待。若 CLI 未发送启动或结束事件，可能误显空闲
-或持续等待；不会通过读取终端或对话历史补猜状态。
+独立运行的 `detach` 进程不计入等待。Linux 下仅剩 Shell 等待时，若已核实的 CLI
+在对应时间范围内已无可能匹配的子进程，则显示空闲，持续时间未知。不按时长清除，
+不补写结束事件。仍有子 Agent、进程信息不可读或归属不明时保留等待。旧版记录
+按同一毫秒内一对一的工具进度和启动事件识别 Shell，可能受时间碰撞影响。
+不会读取终端或对话历史。原路径升级只需重启监测器，已启用后台监测的 CLI 无需重启。
 
 Discovery uses **observations, not a stable CLI API**: under
 `$COPILOT_HOME/session-state` (default `~/.copilot/session-state`), it checks
@@ -362,12 +378,16 @@ Only the session ID, event time, normalized transition, optional hashed tool,
 shell or agent reference and optional pane ID enter the SQLite handoff. No raw hook payloads,
 prompts, responses, tool arguments/results, commands or working paths are
 logged or saved. `$COPILOT_HOME/turnradar/` is private (`0700`), the database
-is `0600`. The monitor prunes old records for absent sessions only after an
+and temporary `pending-*.json` batches are `0600`. Pending batches contain
+only the same normalized fields. The monitor replays them in event time and
+removes them only after commit; repeated imports are safe. The monitor
+prunes old records for absent sessions only after an
 hour of observed absence, not an hour of inactivity. Inaccessible locks do not
 count as evidence of absence. With no monitor running, events accumulate
 until the next cleanup.
 To discard the handoff after disabling hooks and stopping the monitor, remove
-`state.sqlite3` and its SQLite sidecars in that directory. Exports are separate.
+`state.sqlite3`, its SQLite sidecars and any `pending-*` batches in that
+directory. Exports are separate.
 
 ## Verification
 

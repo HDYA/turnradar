@@ -4,13 +4,16 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+from threading import Barrier
+import time
 import unittest
 from unittest.mock import patch
 
-from turnradar.discovery import Location, discover, location
+from turnradar.discovery import Location, discover, location, owned_file
 from turnradar.display import catalog, render
-from turnradar.hook import configuration, connect, normalize, record
+from turnradar.hook import background, configuration, connect, normalize, record
 from turnradar.monitor import Collector, iso, reduce_events
 
 
@@ -146,7 +149,6 @@ class Fixture(unittest.TestCase):
         other = self.lock(OTHER, pid=315, at=START - 9000)
         (other.parent / "inuse.316.lock").write_text("316")
         self.process.side_effect = lambda pid: None if pid == 316 else START / 1000 - 1
-        from turnradar.discovery import owned_file
         with patch("turnradar.discovery.owned_file", wraps=owned_file) as read:
             live = discover(self.root, self.warnings.append)
         self.assertEqual([s.sid for s in live], [SID])
@@ -238,6 +240,7 @@ class Fixture(unittest.TestCase):
         self.collector.close()
         self.assertEqual(self.collector.collect().sessions, before.sessions)
 
+    @patch("turnradar.monitor.shells_gone", lambda _: False)
     def test_background_hooks_track_concurrent_work_across_turns_but_not_locks(self):
         self.lock()
         self.lock(OTHER)
@@ -249,7 +252,7 @@ class Fixture(unittest.TestCase):
             if "matcher" in hook:
                 self.assertIn(data["notification_type"], hook["matcher"].split("|"))
             result = subprocess.run([hook["exec"], *hook["args"]], cwd=self.root,
-                                    env=dict(os.environ, COPILOT_HOME=str(self.root)),
+                                    env=dict(os.environ, COPILOT_HOME=str(self.root), TMUX_PANE=""),
                                     input=json.dumps(payload).encode(), capture_output=True, timeout=3)
             self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
 
@@ -316,6 +319,50 @@ class Fixture(unittest.TestCase):
         with patch("subprocess.run", side_effect=FileNotFoundError):
             self.assertIsNone(location("%17"))
             self.assertNotIn("tmux", self.collector.collect().data()["sessions"][0])
+
+    def test_lost_legacy_shell_end_does_not_hold_an_idle_session_forever(self):
+        self.lock()
+        self.lock(OTHER)
+        launch = background(SID, START + 1, "background_start", "shell", "synthetic")
+        record(self.root, event("postToolUse", 1), launch)
+        record(self.root, event("agentStop", 10))
+        # Even in the same millisecond, unrelated progress cannot turn a new agent into a shell.
+        agent = event("subagentStart", 1, sessionId=OTHER, agentId=SID, parentAgentId=OTHER)
+        record(self.root, event("postToolUse", 1, sessionId=OTHER), agent)
+        record(self.root, event("agentStop", 10, sessionId=OTHER))
+        with patch("turnradar.monitor.shells_gone") as gone:
+            gone.return_value = False
+            self.assertEqual([s.status for s in self.collector.collect().sessions],
+                             ["waiting_background", "waiting_background"])
+            gone.return_value = True
+            rows = {s.id: s for s in self.collector.collect().sessions}
+            self.assertEqual((rows[SID].status, rows[SID].status_since), ("idle", None))
+            self.assertEqual(rows[OTHER].status, "waiting_background")
+            self.collector.close()
+            self.assertEqual({s.id: s for s in self.collector.collect().sessions}, rows)
+            record(self.root, launch._replace(kind="background_end", at=START + 12))
+            self.assertEqual(self.collector.collect().sessions[0].status_since, iso(START + 12))
+
+    @unittest.skipUnless(sys.platform == "linux", "requires Linux child process metadata")
+    def test_live_child_keeps_wait_until_exit_without_a_completion_hook(self):
+        since = time.time_ns() // 1_000_000 - 1000
+        self.lock(pid=os.getpid(), at=since)
+        self.lock(OTHER, pid=os.getpid(), at=since)
+        with subprocess.Popen([sys.executable, "-I", "-c", "input()"], stdin=subprocess.PIPE) as child:
+            try:
+                now = time.time_ns() // 1_000_000
+                # The first completion and a later launch can both be missing.
+                record(self.root, background(SID, since + 1, "shell_start", "shell", "synthetic"))
+                record(self.root, event("agentStop", since + 2 - START))
+                record(self.root, event("agentStop", now - START, sessionId=OTHER))
+                self.assertEqual({s.id: s.status for s in self.collector.collect().sessions},
+                                 {SID: "waiting_background", OTHER: "idle"})
+            finally:
+                child.communicate(b"\n", timeout=3)
+        with patch.object(Path, "read_text", side_effect=PermissionError):
+            self.assertEqual(self.collector.collect().sessions[0].status, "waiting_background")
+        self.collector.close()
+        self.assertEqual(self.collector.collect().sessions[0].status, "idle")
 
     def test_resume_at_same_millisecond_as_old_end(self):
         self.lock()
@@ -421,4 +468,84 @@ class Fixture(unittest.TestCase):
             self.assertEqual(self.collector.collect().sessions, before.sessions)
             writer.commit()
         self.assertEqual(self.collector.collect().sessions[0].status, "idle")
+        self.assertFalse(self.warnings)
+
+    @patch("turnradar.monitor.shells_gone", lambda _: False)
+    def test_busy_database_does_not_lose_shell_completion_on_restart(self):
+        self.lock()
+        hook = configuration()["hooks"]["postToolUse"][0]
+
+        def run(offset, tool, args, text):
+            data = dict(sessionId=SID, timestamp=START + offset, toolName=tool, toolArgs=args,
+                        toolCallId=PRIVATE, toolResult=dict(resultType="success", textResultForLlm=text))
+            result = subprocess.run([hook["exec"], *hook["args"]], cwd=self.root,
+                                    env=dict(os.environ, COPILOT_HOME=str(self.root), TMUX_PANE=""),
+                                    input=json.dumps(data).encode(), capture_output=True, timeout=2)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+
+        run(1, "bash", {"mode": "async"}, f"<command started in background with shellId: {PRIVATE}>")
+        record(self.root, event("agentStop", 2))
+        self.assertEqual(self.collector.collect().sessions[0].status, "waiting_background")
+        with closing(connect(self.root)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            run(3, "read_bash", {"shellId": PRIVATE}, f"{PRIVATE}\n<shellId: {PRIVATE} completed with exit code 0>")
+            for file in (self.root / "turnradar").iterdir():
+                self.assertNotIn(PRIVATE.encode(), file.read_bytes())
+                self.assertEqual(file.stat().st_mode & 0o077, 0)
+            pending, = (self.root / "turnradar").glob("pending-*.json")
+            self.collector.db.execute("PRAGMA busy_timeout=20")
+            self.assertEqual(self.collector.collect().sessions[0].status, "waiting_background")
+            self.assertTrue(pending.exists())
+            self.assertEqual(self.warnings.pop(), "busy")
+            writer.rollback()
+        record(self.root, event("agentStop", 4))
+        self.collector.close()
+        with patch.object(Path, "unlink", side_effect=PermissionError):
+            self.assertEqual(self.collector.collect().sessions[0].status, "idle")
+        self.assertEqual(self.warnings.pop(), "storage")
+        self.collector.close()
+        session, = self.collector.collect().sessions
+        self.assertEqual((session.status, session.status_since), ("idle", iso(START + 4)))
+        self.assertFalse(pending.exists())
+        self.collector.close()
+        self.assertEqual(self.collector.collect().sessions, (session,))
+        self.assertFalse(self.warnings)
+
+    def test_invalid_pending_batches_do_not_corrupt_committed_state(self):
+        self.lock()
+        record(self.root, event("userPromptSubmitted"))
+        folder = self.root / "turnradar"
+        stop = event("agentStop", 3)
+        for i, payload in enumerate(("[", "[" * 2000, " " * 4097, json.dumps([stop] * 3),
+                                     json.dumps([stop, stop._replace(ref=PRIVATE)]))):
+            (folder / f"pending-{i}.json").write_text(payload)
+        (folder / "unfinished").write_text(json.dumps([stop]))
+        (folder / "pending-link.json").symlink_to(folder / "unfinished")
+        self.assertEqual(self.collector.collect().sessions[0].status, "working")
+        self.assertIn("handoff", self.warnings)
+
+    def test_two_monitors_can_replay_the_same_completion(self):
+        self.lock()
+        record(self.root, event("userPromptSubmitted"))
+        self.collector.collect()
+        pending = self.root / "turnradar/pending-concurrent.json"
+        pending.write_text(json.dumps([event("agentStop", 5)]))
+        pending.chmod(0o600)
+        ready = Barrier(2, timeout=5)
+
+        def read(path, limit):
+            batch = owned_file(path, limit)
+            ready.wait()
+            return batch
+
+        def scan():
+            with closing(Collector(self.root, self.warnings.append)) as observer:
+                return observer.collect().sessions
+
+        with patch("turnradar.monitor.owned_file", side_effect=read), ThreadPoolExecutor(2) as pool:
+            observations = [pool.submit(scan) for _ in range(2)]
+            for observation in observations:
+                session, = observation.result()
+                self.assertEqual((session.status, session.status_since), ("idle", iso(START + 5)))
+        self.assertFalse(pending.exists())
         self.assertFalse(self.warnings)

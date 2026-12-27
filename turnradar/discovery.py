@@ -19,6 +19,12 @@ class Live:
     since: int
     name: str | None
     cwd: str | None = field(default=None, repr=False)
+    pid: int | None = field(default=None, repr=False)
+
+
+def linux_start(fields):
+    boot = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
+    return boot + int(fields[19]) / os.sysconf("SC_CLK_TCK")
 
 
 def process_start(pid):
@@ -45,10 +51,29 @@ def process_start(pid):
             return None
         if Path(os.readlink(proc / "exe")).name.removesuffix(" (deleted)") != "copilot":
             raise ValueError
-        boot = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
-        return boot + int(fields[19]) / os.sysconf("SC_CLK_TCK")
+        return linux_start(fields)
     except (FileNotFoundError, ProcessLookupError):
         return None
+
+
+def shells_gone(session):
+    """CLI 1.0.129 launches attached Linux commands as direct children."""
+    if not session.pid or sys.platform != "linux":
+        return False
+    try:
+        tasks = Path("/proc", str(session.pid), "task")
+        threads = list(tasks.iterdir())
+        if not threads:
+            return False
+        for thread in threads:
+            for child in (thread / "children").read_text().split():
+                fields = Path("/proc", child, "stat").read_bytes().rsplit(b")", 1)[1].split()
+                # A later launch can be missing too. Exclude only pre-lock services.
+                if linux_start(fields) * 1000 + 20 >= session.since:
+                    return False
+        return True
+    except (OSError, ValueError, IndexError):
+        return False
 
 
 def owned_file(path, limit):
@@ -127,7 +152,7 @@ def discover(root, warn, uncertain=None):
             info = folder.lstat()
             if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
                 continue
-            latest = None
+            locks = {}
             for lock in folder.iterdir():
                 if not lock.name.startswith("inuse.") or not lock.name.endswith(".lock"):
                     continue
@@ -148,12 +173,12 @@ def discover(root, warn, uncertain=None):
                         continue
                     # An older incarnation of this PID cannot own the current process.
                     if ns / 1e9 + 0.02 >= start:
-                        latest = max(ns, latest or 0)
+                        locks[pid] = ns
                 except FileNotFoundError:
                     continue
                 except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
                     unreadable(folder.name)
-            if latest is None:
+            if not locks:
                 continue
             name = cwd = None
             try:
@@ -162,7 +187,8 @@ def discover(root, warn, uncertain=None):
                 name = workspace_name(fields)
             except (OSError, ValueError):
                 warn("metadata")
-            live.append(Live(folder.name, latest // 1_000_000, name, cwd))
+            owner = next(iter(locks)) if len(locks) == 1 else None
+            live.append(Live(folder.name, max(locks.values()) // 1_000_000, name, cwd, owner))
         except FileNotFoundError:
             continue
         except OSError:
