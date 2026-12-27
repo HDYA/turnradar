@@ -57,7 +57,7 @@ def export(path: Path, contents: bytes):
 
 
 ORDER = ("start", "prompt", "permission", "input", "progress", "answer",
-         "stop", "error", "end")
+         "background_start", "background_end", "stop", "error", "end")
 ATTENTION = {"waiting_permission", "waiting_input", "error"}
 
 
@@ -65,6 +65,7 @@ def reduce_events(events, lock_since=None):
     status, since, pane = "unknown", None, ""
     blocked = False
     waits = {}
+    background = set()
     # Replay in event time, not the order in which asynchronous hooks acquired SQLite.
     events = sorted(events, key=lambda e: (e.at, ORDER.index(e.kind), e.ref))
     prompts = {e.at for e in events if e.kind == "prompt"}
@@ -84,12 +85,24 @@ def reduce_events(events, lock_since=None):
         # Discovery already excludes prior locks. Refreshing this identity is not a response.
         if kind == "start" and status != "ended":
             continue
-        if kind in ("start", "end", "prompt", "stop", "error"):
+        if kind in ("background_start", "background_end"):
+            if kind == "background_start":
+                background.add(event.ref)
+            else:
+                background.discard(event.ref)
+            if status not in ("idle", "waiting_background"):
+                continue
+            new = "waiting_background" if background else "idle"
+        elif kind in ("start", "end", "prompt", "stop", "error"):
             waits.clear()
+            if kind in ("start", "end"):
+                background.clear()
             if kind != "stop":
                 blocked = kind == "error"
             new = {"start": "unknown", "end": "ended", "prompt": "working",
                    "stop": "error" if blocked else "idle", "error": "error"}[kind]
+            if new == "idle" and background:
+                new = "waiting_background"
         elif kind in ("input", "permission"):
             waits[(kind, event.ref)] = "waiting_" + kind
             new = waits[(kind, event.ref)]

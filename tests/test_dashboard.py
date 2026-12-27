@@ -12,7 +12,7 @@ from turnradar.display import catalog, render, width
 from turnradar.monitor import Session, Snapshot
 
 
-STATES = ("waiting_permission", "waiting_input", "error", "working", "idle", "unknown")
+STATES = ("waiting_permission", "waiting_input", "error", "working", "waiting_background", "idle", "unknown")
 SNAP = Snapshot("2026-12-01T10:04:30.000Z", tuple(
     Session(f"{i:08x}-85f2-452c-bf42-0d4cb59a05b1", f"任务{i}", state, None,
             cwd=f"/example/private/{i}")
@@ -41,8 +41,8 @@ class DashboardTests(unittest.TestCase):
                         colors.add(marker[1])
                         if columns == 100:
                             self.assertIn(t[session.status], row)
-                    self.assertEqual(len(markers), 6)
-                    self.assertEqual(len(colors), 6)
+                    self.assertEqual(len(markers), len(STATES))
+                    self.assertEqual(len(colors), len(STATES))
 
     def test_short_terminal_keeps_session_rows_ahead_of_the_legend(self):
         for lang in ("en", "zh-CN"):

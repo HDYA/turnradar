@@ -11,6 +11,7 @@ SAMPLES = (
     ("bea20002", "Beacon docs", "waiting_input", 48),
     ("c0de0003", "Comet tests", "error", 302),
     ("d00d0004", "Lunar API", "working", 24),
+    ("db070007", "Nova build", "waiting_background", 96),
     ("ea570005", "Orbit CLI", "idle", 4210),
     ("fade0006", "Polaris", "unknown", None),
 )

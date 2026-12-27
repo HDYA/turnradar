@@ -5,7 +5,7 @@ from .monitor import ATTENTION
 
 
 MARKERS = {"waiting_permission": "◆", "waiting_input": "?", "error": "!",
-           "working": "▶", "idle": "○", "unknown": "◌"}
+           "working": "▶", "waiting_background": "◷", "idle": "○", "unknown": "◌"}
 
 
 def header(snapshot, t, columns, color, spare):
