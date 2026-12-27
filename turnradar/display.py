@@ -35,11 +35,14 @@ def sorted_snapshot(snapshot, mode):
 
 
 EN = {
-    "usage": ("Usage: turnradar [--json-file PATH] [--tui [--tui-style MODE] [--tui-grid-columns N] "
+    "usage": ("Usage: turnradar [--demo] [--json-file PATH] [--tui [--tui-style MODE] [--tui-grid-columns N] "
               "[--tui-columns LIST] [--tui-color on|off] [--tui-sort MODE]] [--web] "
               "[--interval SECONDS] [--lang en|zh-CN]"),
     "intro": "Know when it's your turn. Monitor local Copilot CLI sessions (read-only).",
     "file_help": "Atomically update a private UTF-8 JSON file.",
+    "demo_help": "Use fictional sessions only (defaults to --tui). Cannot combine with --hook-config.",
+    "demo_notice": "DEMO · Fictional sessions only",
+    "demo_hint": "Sample states stay fixed while elapsed times advance.",
     "tui_help": "Refresh in place. Press q in an interactive terminal or Ctrl+C to quit.",
     "style_help": "With --tui, choose plain (default), dashboard (summary) or fancy (session cards).",
     "grid_help": ("With --tui --tui-style fancy, fit up to N cards per row "
@@ -97,11 +100,14 @@ EN = {
     "seconds": "s", "minutes": "m", "hours": "h", "days": "d",
 }
 ZH = {
-    "usage": ("用法：turnradar [--json-file PATH] [--tui [--tui-style MODE] [--tui-grid-columns N] "
+    "usage": ("用法：turnradar [--demo] [--json-file PATH] [--tui [--tui-style MODE] [--tui-grid-columns N] "
               "[--tui-columns LIST] [--tui-color on|off] [--tui-sort MODE]] [--web] "
               "[--interval SECONDS] [--lang en|zh-CN]"),
     "intro": "轮到你时，一目了然。只读监测本机 Copilot CLI 会话。",
     "file_help": "原子更新仅当前用户可读写的 UTF-8 JSON 文件。",
+    "demo_help": "仅使用虚构的演示会话（默认开启 --tui），不可与 --hook-config 同用。",
+    "demo_notice": "演示模式 · 仅显示虚构会话",
+    "demo_hint": "演示会话的状态固定，持续时间随刷新增加。",
     "tui_help": "在终端原地刷新。交互式终端按 q 或 Ctrl+C 退出。",
     "style_help": "配合 --tui，选择普通表格 plain（默认）、汇总仪表盘 dashboard 或会话卡片 fancy。",
     "grid_help": "配合 --tui --tui-style fancy，每行最多 N 张卡片，空间充足时自动放大（N 为正整数）。",
@@ -150,7 +156,7 @@ def catalog(lang):
 
 
 def help_text(t):
-    options = [("--json-file PATH", "file_help"), ("--tui", "tui_help"),
+    options = [("--demo", "demo_help"), ("--json-file PATH", "file_help"), ("--tui", "tui_help"),
                ("--tui-style MODE", "style_help"),
                ("--tui-grid-columns N", "grid_help"),
                ("--tui-columns LIST", "columns_help"), ("--tui-color on|off", "color_help"),

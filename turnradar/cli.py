@@ -6,6 +6,7 @@ import sys
 from threading import Event
 
 from .dashboard import render as render_dashboard
+from .demo import Demo
 from .display import TUI_COLUMNS, TUI_SORTS, Terminal, catalog, clip, help_text, render, sorted_snapshot
 from .fancy import render as render_fancy
 from .hook import configuration, home
@@ -35,6 +36,7 @@ def parse(argv):
     parser.add_argument("-h", "--help", action="store_true")
     parser.add_argument("--lang", choices=("en", "zh-CN"), default="en")
     parser.add_argument("--interval", type=interval_seconds, default=1.0)
+    parser.add_argument("--demo", action="store_true")
     parser.add_argument("--json-file", type=Path)
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--tui", action="store_true")
@@ -45,6 +47,11 @@ def parse(argv):
     parser.add_argument("--tui-sort", choices=TUI_SORTS)
     parser.add_argument("--hook-config", action="store_true")
     args = parser.parse_args(argv)
+    if args.demo:
+        if args.hook_config:
+            raise ValueError
+        if not (args.web or args.json_file):
+            args.tui = True
     if not args.tui and (args.tui_style or args.tui_color or args.tui_sort):
         raise ValueError
     if args.tui_grid_columns is not None and (args.tui_style != "fancy" or args.tui_grid_columns < 1):
@@ -77,6 +84,8 @@ def export_path(path, root):
 
 
 def run(args, t, stop, key_fd=None):
+    if args.demo:
+        t = t | {"hint": t["demo_hint"]}
     if args.tui_columns == ("cwd",) and not sys.stdout.isatty():
         print(t["cwd_tty"], file=sys.stderr)
         return 2
@@ -85,7 +94,8 @@ def run(args, t, stop, key_fd=None):
         suffix = f" (errno {error.errno})" if error and error.errno else ""
         print(f"TurnRadar: {t[key]}{suffix}", file=sys.stderr, flush=True)
 
-    if sys.platform != "darwin" and not (sys.platform == "linux" and Path("/proc/self").exists()):
+    if not args.demo and sys.platform != "darwin" and not (
+            sys.platform == "linux" and Path("/proc/self").exists()):
         report("unsupported")
         return 1
     warned = set()
@@ -101,13 +111,13 @@ def run(args, t, stop, key_fd=None):
                 terminal.invalidate()
             warned.add(key)
 
-    collector = Collector(home(), warn)
+    collector = Demo() if args.demo else Collector(home(), warn)
     failure = None
     try:
         if args.json_file:
             phase = "file_error"
             try:
-                dest = export_path(args.json_file, collector.root)
+                dest = export_path(args.json_file, home() if args.demo else collector.root)
             except RuntimeError:  # Path.resolve() reports symlink loops this way before Python 3.13.
                 report(phase)
                 return 1
@@ -130,7 +140,7 @@ def run(args, t, stop, key_fd=None):
             phase = "scan_error"
             notices.clear()
             snapshot = collector.collect()
-            messages = [t[key] for key in sorted(notices)]
+            messages = [t["demo_notice"]] if args.demo else [t[key] for key in sorted(notices)]
             encoded = snapshot.encode()
             if args.json_file:
                 phase = "file_error"
@@ -146,7 +156,9 @@ def run(args, t, stop, key_fd=None):
                 # Retry layout once if the viewport changed while rendering.
                 for _ in range(2):
                     columns, height = terminal.columns, terminal.height
-                    tui_messages = [clip(message, columns) for message in messages] if terminal.tty else []
+                    tui_messages = messages if args.demo else []
+                    if terminal.tty:
+                        tui_messages = [clip(message, columns) for message in messages]
                     if dashboard and terminal.tty:
                         options["height"] = height - len(tui_messages)
                     frame = render_tui(view, tui_text, web.url if web else None, columns, **options)
@@ -157,7 +169,8 @@ def run(args, t, stop, key_fd=None):
     except (OSError, UnicodeError) as error:
         failure = (phase, error if isinstance(error, OSError) else None)
     finally:
-        collector.close()
+        if not args.demo:
+            collector.close()
         if web:
             web.close()
         if terminal:
@@ -180,6 +193,8 @@ def main():
         print(t["args"], t["usage"], sep="\n", file=sys.stderr)
         if any(arg.split("=", 1)[0] == "--interval" for arg in argv):
             print(t["interval_help"], file=sys.stderr)
+        if "--demo" in argv:
+            print(t["demo_help"], file=sys.stderr)
         if any(arg.split("=", 1)[0] == "--tui-columns" for arg in argv):
             print(t["columns_help"], file=sys.stderr)
         if any(arg.split("=", 1)[0] == "--tui-color" for arg in argv):
