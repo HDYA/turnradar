@@ -32,12 +32,15 @@ def sorted_snapshot(snapshot, mode):
 
 
 EN = {
-    "usage": ("Usage: turnradar [--json-file PATH] [--tui [--tui-style MODE] [--tui-columns LIST] "
-              "[--tui-color on|off] [--tui-sort MODE]] [--web] [--interval SECONDS] [--lang en|zh-CN]"),
+    "usage": ("Usage: turnradar [--json-file PATH] [--tui [--tui-style MODE] [--tui-grid-columns N] "
+              "[--tui-columns LIST] [--tui-color on|off] [--tui-sort MODE]] [--web] "
+              "[--interval SECONDS] [--lang en|zh-CN]"),
     "intro": "Know when it's your turn. Monitor local Copilot CLI sessions (read-only).",
     "file_help": "Atomically update a private UTF-8 JSON file.",
     "tui_help": "Refresh in place. Press q in an interactive terminal or Ctrl+C to quit.",
     "style_help": "With --tui, choose plain (default), dashboard (summary) or fancy (session cards).",
+    "grid_help": ("With --tui --tui-style fancy, fit up to N cards per row "
+                  "and enlarge them when space allows (N >= 1)."),
     "columns_help": "With --tui, list columns once each, in display order: " + ",".join(TUI_COLUMNS),
     "color_help": "With --tui, color states on interactive terminals only (plain: off, dashboard/fancy: on).",
     "more": "+{} more sessions",
@@ -91,12 +94,14 @@ EN = {
     "seconds": "s", "minutes": "m", "hours": "h", "days": "d",
 }
 ZH = {
-    "usage": ("用法：turnradar [--json-file PATH] [--tui [--tui-style MODE] [--tui-columns LIST] "
-              "[--tui-color on|off] [--tui-sort MODE]] [--web] [--interval SECONDS] [--lang en|zh-CN]"),
+    "usage": ("用法：turnradar [--json-file PATH] [--tui [--tui-style MODE] [--tui-grid-columns N] "
+              "[--tui-columns LIST] [--tui-color on|off] [--tui-sort MODE]] [--web] "
+              "[--interval SECONDS] [--lang en|zh-CN]"),
     "intro": "轮到你时，一目了然。只读监测本机 Copilot CLI 会话。",
     "file_help": "原子更新仅当前用户可读写的 UTF-8 JSON 文件。",
     "tui_help": "在终端原地刷新。交互式终端按 q 或 Ctrl+C 退出。",
     "style_help": "配合 --tui，选择普通表格 plain（默认）、汇总仪表盘 dashboard 或会话卡片 fancy。",
+    "grid_help": "配合 --tui --tui-style fancy，每行最多 N 张卡片，空间充足时自动放大（N 为正整数）。",
     "columns_help": "配合 --tui，按显示顺序选择列，不可重复：" + ",".join(TUI_COLUMNS),
     "color_help": "配合 --tui，仅在交互式终端为会话状态着色（plain 默认 off，dashboard 和 fancy 默认 on）。",
     "more": "另有 {} 个会话",
@@ -144,13 +149,14 @@ def catalog(lang):
 def help_text(t):
     options = [("--json-file PATH", "file_help"), ("--tui", "tui_help"),
                ("--tui-style MODE", "style_help"),
+               ("--tui-grid-columns N", "grid_help"),
                ("--tui-columns LIST", "columns_help"), ("--tui-color on|off", "color_help"),
                ("--tui-sort MODE", "sort_help"), ("--web", "web_help"),
                ("--interval SECONDS", "interval_help"),
                ("--lang en|zh-CN", "lang_help"), ("--hook-config", "hook_help"),
                ("-h, --help", "help_help")]
     return "\n".join([t["intro"], "", t["usage"], ""] +
-                     [f"  {opt:20}{t[key]}" for opt, key in options])
+                     [f"  {opt:22}{t[key]}" for opt, key in options])
 
 
 def short_ids(sessions):

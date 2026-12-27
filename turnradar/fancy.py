@@ -2,7 +2,18 @@ from collections import Counter
 
 from .dashboard import MARKERS
 from .display import STATE_COLORS, clip, paint, plain, rows, url_lines, width
+from .lettering import lettering
 from .monitor import ATTENTION
+
+
+ICONS = {
+    "waiting_permission": ("  #  ", " ### ", "#####", " ### ", "  #  "),
+    "waiting_input": (" ### ", "#   #", "  ## ", "     ", "  #  "),
+    "error": ("  #  ", "  #  ", "  #  ", "     ", "  #  "),
+    "working": ("#    ", "###  ", "#####", "###  ", "#    "),
+    "idle": (" ### ", "#   #", "#   #", "#   #", " ### "),
+    "unknown": ("  #  ", "#   #", "     ", "#   #", "  #  "),
+}
 
 
 def style(text, code, color):
@@ -36,7 +47,25 @@ def summary(values, fields, limit):
     return text + " " * (limit - width(text))
 
 
-def card(session, row, t, size, top, detail, color, depth, combine_pane):
+def banner(text, state, inner, height, color, *, suffix):
+    # A half block is roughly square. Sample both axes around the icon's center.
+    side = max(5, 2 * height - 1)
+    axis = [(2 * i + 1) * 5 // (2 * side) for i in range(side)]
+    vertical = axis if height >= 3 else (0, 2, 3, 4)
+    icon = [ICONS[state][i] for i in vertical] + ["     "]
+    art = lettering(text, inner - side - 6, height, suffix=suffix) if text else ()
+    for row in range(height):
+        upper, lower = icon[2 * row:2 * row + 2]
+        pixels = "".join(" ▀▄█"[(upper[x] == "#") + 2 * (lower[x] == "#")] for x in axis)
+        block = badge(f"  {pixels}  ", state, color)
+        if art:
+            yield block + "  " + style(art[row], "1", color) + " " * (inner - side - 6 - len(art[row]))
+        else:
+            gap = inner - side - 4
+            yield " " * (gap // 2) + block + " " * (gap - gap // 2)
+
+
+def card(session, row, t, size, top, detail, color, depth, combine_pane, zoom):
     state = session.status
     marker = MARKERS[state]
     values = {"id": row["short"], "name": plain(row["name"]), "duration": row["duration"],
@@ -83,6 +112,13 @@ def card(session, row, t, size, top, detail, color, depth, combine_pane):
         elif key != "id":
             text = style(text, "2", color)
         lines.append(edge("│ ") + text + padding + edge(" │"))
+    if zoom:
+        primary = "name" if "name" in detail else next(iter(top + detail), None)
+        at = 1 + (detail.index(primary) if primary in detail else 0)
+        suffix = primary in ("cwd", "tmux")
+        title = clip(values.get(primary, ""), min(inner, 256), suffix=suffix)
+        lines[at:at] = [edge("│ ") + line + edge(" │")
+                        for line in banner(title, state, inner, zoom, color, suffix=suffix)]
     lines.append(edge("╰" + "─" * (size - 2) + "╯"))
     return lines
 
@@ -110,7 +146,8 @@ def header(snapshot, t, size, color):
     return left + " " * space + right
 
 
-def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, color=False, height=None):
+def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, color=False,
+           height=None, grid_columns=None):
     size = columns or 80
     sessions = snapshot.sessions
     count = len(sessions)
@@ -123,7 +160,7 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, c
         lines.append(clip(t["empty"], size))
         return "\n".join(lines)
 
-    across = min(count, max(1, (size + 2) // 40))
+    across = min(count, grid_columns or count, max(1, (size + 2) // 40))
     span = (size + 2) // across - 2
     room = None if height is None else height - len(lines)
     groups = (count + across - 1) // across
@@ -136,8 +173,14 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, c
     if detail and detail[0] == "duration" and (not top or span >= 18):
         top.append(detail.pop(0))
     depth = 2 + len(detail)
+    zoom = 0
+    if grid_columns and columns is not None and span >= 44:
+        zoom = min(6, max(3, span // 18))
     if room is not None:
-        depth = min(depth, room // groups)
+        budget = room // groups
+        zoom = min(zoom, budget - depth) if budget >= depth + 2 else 0
+        depth = min(depth, budget)
+    depth += zoom
     if span < 12 or depth < 2:
         depth = 1
     elif 3 < depth < 2 + len(detail):
@@ -148,7 +191,7 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, c
         if room is not None and (room < depth or (room == depth and start + across < count)):
             lines.append(clip(t["more"].format(count - start), size))
             break
-        blocks = [card(session, next(items), t, span, top, detail, color, depth, fields is None)
+        blocks = [card(session, next(items), t, span, top, detail, color, depth, fields is None, zoom)
                   for session in sessions[start:start + across]]
         for band in zip(*blocks, strict=True):
             lines.append("  ".join(band))
