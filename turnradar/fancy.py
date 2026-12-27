@@ -1,0 +1,153 @@
+from collections import Counter
+
+from .dashboard import MARKERS
+from .display import STATE_COLORS, clip, paint, plain, rows, url_lines, width
+from .monitor import ATTENTION
+
+
+def style(text, code, color):
+    return f"\033[{code}m{text}\033[0m" if color and text else text
+
+
+def badge(text, state, color):
+    # Bright backgrounds keep the six familiar hues, with dark lettering except on gray.
+    code = STATE_COLORS[state]
+    return style(text, "97;100" if state == "unknown" else f"30;{code + 70}", color)
+
+
+def state_label(state, t, limit):
+    labels = (t[state], *t["short_status"].get(state, ()))
+    for label in labels:
+        if width(label) <= limit:
+            return label
+    return clip(labels[-1], limit)
+
+
+def summary(values, fields, limit):
+    if not fields:
+        return " " * limit
+    key = next((k for k in fields if k in ("name", "id")), fields[0])
+    tail = ""
+    if key == "name" and "id" in fields and limit >= len(values["id"]) + 6:
+        tail = "  " + values["id"]
+    text = clip(values[key], limit - len(tail), suffix=key in ("cwd", "tmux"))
+    return text + " " * max(0, limit - width(text) - len(tail)) + tail
+
+
+def card(session, row, t, size, top, detail, color, depth, combine_pane):
+    state = session.status
+    marker = MARKERS[state]
+    values = {"id": row["short"], "name": plain(row["name"]), "duration": row["duration"],
+              "tmux": plain(row["pane"]), "status": t[state]}
+    if "cwd" in detail:
+        values["cwd"] = plain(session.cwd or "—")
+    if depth == 1:
+        text = " " + summary(values, top + detail, size - 2) if size > 1 else ""
+        return [badge(marker, state, color) + text]
+
+    def edge(text):
+        return paint(text, state) if color else text
+
+    inner = size - 4
+    elapsed = ""
+    if "duration" in top:
+        elapsed = " " + clip(values["duration"], inner - (10 if "status" in top else 5)) + " "
+    label = state_label(state, t, inner - width(elapsed) - 4) if "status" in top else ""
+    tab = f" {marker} {label} " if label else f" {marker} "
+    bar = "─" * (inner - width(tab) - width(elapsed))
+    lines = [edge("╭─") + badge(tab, state, color) + edge(bar) + elapsed + edge("─╮")]
+
+    if depth in (2, 3) and detail:
+        text = summary(values, detail, inner)
+        if depth == 2:
+            lines.append(edge("╰ ") + text + edge(" ╯"))
+            return lines
+        lines.append(edge("│ ") + style(text, "1", color) + edge(" │"))
+        detail = []
+    for key in detail:
+        text = clip(values[key], inner, suffix=key in ("cwd", "tmux"))
+        if key == "status":
+            text = state_label(state, t, inner)
+        padding = " " * (inner - width(text))
+        if key == "id" and combine_pane and session.tmux and len(padding) >= len(session.tmux.pane) + 2:
+            limit = len(padding) - 2
+            pane = (plain(session.tmux.pane) if limit == len(session.tmux.pane)
+                    else clip(values["tmux"], limit, suffix=True))
+            padding = " " * (len(padding) - width(pane)) + style(pane, "2", color)
+        elif key == "name":
+            text = style(text, "1", color)
+        elif key == "status":
+            text = badge(text, state, color)
+        elif key != "id":
+            text = style(text, "2", color)
+        lines.append(edge("│ ") + text + padding + edge(" │"))
+    lines.append(edge("╰" + "─" * (size - 2) + "╯"))
+    return lines
+
+
+def header(snapshot, t, size, color):
+    counts = Counter(s.status for s in snapshot.sessions)
+    attention = sum(counts[state] for state in ATTENTION)
+    title = f"◈ TurnRadar   {attention} {t['attention']}  /  {len(snapshot.sessions)} {t['sessions']}"
+    if width(title) > size:
+        title = f"◈ {attention} {t['attention']}"
+    right = t["exit"]
+    space = size - width(title) - width(right)
+    left = style(clip(title, size), "1", color)
+    if space < 2:
+        return left
+    chips = [(state, f" {mark} {counts[state]} ") for state, mark in MARKERS.items() if counts[state]]
+    used = sum(width(chip) for _, chip in chips)
+    if chips and used + 4 <= space:
+        left += "  " + "".join(badge(chip, state, color) for state, chip in chips)
+        space -= used + 2
+    clock = snapshot.updated_at[11:19] + " UTC  ·  "
+    if width(clock) + 2 <= space:
+        right = clock + right
+        space -= width(clock)
+    return left + " " * space + right
+
+
+def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, color=False, height=None):
+    size = columns or 80
+    sessions = snapshot.sessions
+    count = len(sessions)
+    lines = [header(snapshot, t, size, color)]
+    if url:
+        lines.extend(url_lines(url, columns))
+    if not sessions:
+        lines.append(clip(t["empty"], size))
+        return "\n".join(lines)
+
+    across = min(count, max(1, (size + 2) // 40))
+    span = (size + 2) // across - 2
+    room = None if height is None else height - len(lines)
+    groups = (count + across - 1) // across
+    # Only promote leading fields to the border, preserving an explicit column order.
+    detail = [k for k in (fields or ("status", "duration", "name", "id", "cwd"))
+              if show_cwd or k != "cwd"]
+    top = []
+    if detail and detail[0] == "status":
+        top.append(detail.pop(0))
+    if detail and detail[0] == "duration" and (not top or span >= 18):
+        top.append(detail.pop(0))
+    depth = 2 + len(detail)
+    if room is not None:
+        depth = min(depth, room // groups)
+    if span < 12 or depth < 2:
+        depth = 1
+    elif 3 < depth < 2 + len(detail):
+        keep = sorted(detail, key=lambda k: k not in ("name", "id"))[:depth - 2]
+        detail = [key for key in detail if key in keep]
+    items = iter(rows(snapshot, t))
+    for start in range(0, count, across):
+        if room is not None and (room < depth or (room == depth and start + across < count)):
+            lines.append(clip(t["more"].format(count - start), size))
+            break
+        blocks = [card(session, next(items), t, span, top, detail, color, depth, fields is None)
+                  for session in sessions[start:start + across]]
+        for band in zip(*blocks, strict=True):
+            lines.append("  ".join(band))
+        if room is not None:
+            room -= depth
+    return "\n".join(lines)

@@ -1,0 +1,96 @@
+from contextlib import redirect_stdout
+import io
+import re
+import unittest
+from unittest.mock import Mock, patch
+
+from turnradar.cli import parse, run
+from turnradar.discovery import Location
+from turnradar.display import catalog, width
+from turnradar.fancy import render
+from turnradar.monitor import Session, Snapshot
+
+
+STATES = ("waiting_permission", "waiting_input", "error", "working", "idle", "unknown")
+SNAP = Snapshot("2026-12-01T10:04:30.000Z", tuple(
+    Session(f"{i:08x}-85f2-452c-bf42-0d4cb59a05b1", f"编译{i}", state,
+            "2026-12-01T09:55:00.000Z" if i < 5 else None,
+            Location("dev", "window" * 10, f"%{i + 100}"), "/example/" * 10 + f"project{i}")
+    for i, state in enumerate(STATES)))
+
+
+class FancyTests(unittest.TestCase):
+    def test_six_distinct_status_blocks_and_monochrome_grid(self):
+        for lang in ("en", "zh-CN"):
+            t = catalog(lang)
+            for columns, across in ((40, 1), (98, 2), (124, 3)):
+                with self.subTest(lang=lang, columns=columns):
+                    color = render(SNAP, t, columns=columns, color=True)
+                    text = render(SNAP, t, columns=columns)
+                    self.assertEqual(re.sub(r"\033\[[0-9;]+m", "", color), text)
+                    self.assertEqual(text.splitlines()[1].count("╭"), across)
+                    self.assertEqual(text.count("╯"), 6)
+                    self.assertIn(f"3 {t['attention']}", text)
+                    self.assertTrue(all(width(line) == columns or width(line) == columns - 1
+                                        for line in text.splitlines()[1:]))
+                    backgrounds = set()
+                    for i, session in enumerate(SNAP.sessions):
+                        label = t[session.status]
+                        block = re.search(r"\033\[\d+;(10\d)m[^\033\n]*" + re.escape(label), color)
+                        self.assertIsNotNone(block)
+                        backgrounds.add(block[1])
+                        for value in (session.name, f"%{i + 100}", f"project{i}", session.id[:8]):
+                            self.assertIn(value, text)
+                    self.assertEqual(len(backgrounds), 6)
+
+    def test_compact_cards_keep_identities_and_report_overflow(self):
+        for columns, height in ((20, 10), (80, 8), (80, 11), (98, 13)):
+            text = render(SNAP, catalog("en"), columns=columns, height=height)
+            self.assertLessEqual(len(text.splitlines()), height)
+            self.assertEqual(text.count("╭"), text.count("╯"))
+            for session in SNAP.sessions:
+                self.assertIn(session.name, text)
+                self.assertIn(session.id[:8], text)
+            self.assertTrue(all(width(line) <= columns for line in text.splitlines()))
+        overflow = render(SNAP, catalog("en"), columns=24, height=5)
+        self.assertIn("+3 more sessions", overflow)
+        self.assertIn("9m", render(SNAP, catalog("en"), columns=12, fields=("duration",)))
+
+    def test_selected_fields_and_untrusted_text(self):
+        item = Session(SNAP.sessions[0].id, "Demo\033[2J\njob", "error", None, cwd="/private/目录")
+        snap = Snapshot(SNAP.updated_at, (item,))
+        text = render(snap, catalog("zh-CN"), columns=40, fields=("cwd", "name", "status"))
+        self.assertLess(text.index("目录"), text.index("Demo"))
+        self.assertLess(text.index("Demo"), text.index("错误"))
+        self.assertNotIn("\033", text)
+        self.assertNotIn(item.id[:8], text)
+        self.assertIn("没有在线会话", render(Snapshot(snap.updated_at, ()), catalog("zh-CN")))
+
+    def test_refresh_sorts_only_cards_and_keeps_paths_private(self):
+        first = Snapshot(SNAP.updated_at, (SNAP.sessions[4], SNAP.sessions[0]))
+        second = Snapshot(SNAP.updated_at, (SNAP.sessions[4],))
+        for tty, flags, color in ((True, [], True), (True, ["--tui-color=off"], False),
+                                  (False, [], False)):
+            with self.subTest(tty=tty, flags=flags), redirect_stdout(io.StringIO()), \
+                    patch("turnradar.cli.Collector.collect", side_effect=[first, second]), \
+                    patch("turnradar.cli.Terminal") as terminal, patch("turnradar.cli.Web") as web, \
+                    patch("turnradar.cli.export") as writer:
+                terminal.return_value.tty = tty
+                terminal.return_value.columns = 98 if tty else None
+                terminal.return_value.height = 24
+                web.return_value.url = "http://127.0.0.1:43210/"
+                stop = Mock()
+                stop.is_set.side_effect = [False, False, True]
+                args = parse(["--tui", "--tui-style=fancy", "--tui-columns=name,cwd", "--tui-sort=cwd",
+                              "--web", "--json-file=out", "--interval=0.25", *flags])
+                self.assertEqual(run(args, catalog("en"), stop), 0)
+                before, after = (call.args[0] for call in terminal.return_value.show.call_args_list)
+                self.assertEqual("\033" in before, color)
+                self.assertEqual("project0" in before, tty)
+                self.assertIn(web.return_value.url, before)
+                self.assertNotIn("00000000", before)
+                self.assertLess(before.index("编译0"), before.index("编译4"))
+                self.assertIn("0 Need attention", after)
+                self.assertNotIn("编译0", after)
+                self.assertEqual(web.return_value.publish.call_args_list[0].args, (first, first.encode(), []))
+                self.assertEqual(writer.call_args_list[0].args[1], first.encode())

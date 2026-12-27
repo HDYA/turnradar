@@ -68,7 +68,7 @@ turnradar --json-file sessions.json --tui --web --lang zh-CN
 ```
 
 Only the requested outputs start. TurnRadar scans immediately, then waits
-one second between updates by default. Press **q** (no Enter) in either
+one second between updates by default. Press **q** (no Enter) in any
 interactive TUI, or **Ctrl+C**, to stop TurnRadar and its outputs, not Copilot.
 Redirected input or output disables the quit key.
 
@@ -133,6 +133,29 @@ style option or use `--tui-style plain` for the original table.
 交互式终端默认使用彩色；加 `--tui-color off` 可关闭颜色。
 省略样式选项或指定 `--tui-style plain` 即使用原来的表格。
 
+### Session cards
+
+```sh
+turnradar --tui --tui-style fancy
+turnradar --tui --tui-style fancy --tui-sort status-duration --interval 3 --lang zh-CN
+turnradar --tui --tui-style fancy --tui-columns status,name,cwd --tui-color off
+```
+
+`fancy` shows one card per session. A colored tab carries the dashboard's
+state symbol and label, with time in state on the right. The name, short ID,
+pane and directory follow. Cards flow left to right in the selected sort
+order. Resize the terminal to change the grid. Short screens compact cards
+around the session name or ID and report how many sessions do not fit.
+`--tui-columns` selects and orders the fields; the state symbol stays on
+each card even if the text label is hidden. `--tui-color off` keeps the
+symbols and borders without color.
+
+`--tui-style fancy` 把每个会话显示为一张卡片。顶部色块标出状态和符号，
+右侧是持续时间，下方显示会话名、短 ID、窗格和工作目录。卡片按指定顺序
+从左到右排列，窗口变窄时自动减少列数，高度不足时优先保留名称或 ID，
+并提示未显示的会话数。可用 `--tui-columns` 选字段并调整顺序。
+隐藏状态文字或用 `--tui-color off` 关闭颜色后，仍可用符号识别状态。
+
 ### Choosing terminal columns
 
 Use `--tui-columns` with `--tui` to select and order columns. Choose any
@@ -153,7 +176,7 @@ output stays plain.
 
 默认英文；指定 `--lang zh-CN` 可切换帮助、诊断、终端和网页。请在运行 Copilot
 的机器上启动监测器。未启用钩子时，在线会话显示为“未知”；启用后新开或自行恢复
-会话即可接收状态。两种交互式终端界面都可按 `q`（无需回车）或 Ctrl+C 退出
+会话即可接收状态。所有交互式终端界面都可按 `q`（无需回车）或 Ctrl+C 退出
 TurnRadar，不影响 Copilot。重定向输入或输出时不监听 `q`。语言不影响 JSON。
 使用 tmux 时，先执行 `tmux new -s turnradar`，再在其中运行 `turnradar --tui`，
 退出后就会返回 shell。若只想离开并保留监测器，默认按 Ctrl+B 再按 `d`。

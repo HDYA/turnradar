@@ -7,10 +7,14 @@ from threading import Event
 
 from .dashboard import render as render_dashboard
 from .display import TUI_COLUMNS, TUI_SORTS, Terminal, catalog, help_text, render, sorted_snapshot
+from .fancy import render as render_fancy
 from .hook import configuration, home
 from .keyboard import quit_key, wait_for_refresh
 from .monitor import Collector, export
 from .web import Web
+
+
+TUI_STYLES = {"plain": render, "dashboard": render_dashboard, "fancy": render_fancy}
 
 
 class Options(argparse.ArgumentParser):
@@ -34,7 +38,7 @@ def parse(argv):
     parser.add_argument("--json-file", type=Path)
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--tui", action="store_true")
-    parser.add_argument("--tui-style", choices=("plain", "dashboard"))
+    parser.add_argument("--tui-style", choices=TUI_STYLES)
     parser.add_argument("--tui-columns")
     parser.add_argument("--tui-color", choices=("on", "off"))
     parser.add_argument("--tui-sort", choices=TUI_SORTS)
@@ -107,8 +111,8 @@ def run(args, t, stop, key_fd=None):
         if args.tui:
             phase = "tui_error"
             terminal = Terminal()
-            dashboard = args.tui_style == "dashboard"
-            render_tui = render_dashboard if dashboard else render
+            render_tui = TUI_STYLES[args.tui_style or "plain"]
+            dashboard = render_tui is not render
             tui_text = t | {"exit": t["key_exit"]} if key_fd is not None else t
             color = terminal.tty and (args.tui_color == "on" if args.tui_color else dashboard)
             options = dict(show_cwd=terminal.tty, fields=args.tui_columns, color=color)

@@ -15,7 +15,7 @@ from turnradar.keyboard import quit_key
 
 class QuitTests(unittest.TestCase):
     def test_q_exits_without_enter_and_restores_terminal(self):
-        for style, lang in (("plain", "en"), ("dashboard", "zh-CN")):
+        for style, lang in (("plain", "en"), ("dashboard", "zh-CN"), ("fancy", "en")):
             with self.subTest(style=style), tempfile.TemporaryDirectory() as root:
                 master, slave = pty.openpty()
                 self.addCleanup(os.close, master)
