@@ -21,6 +21,8 @@ EVENTS = {
     "errorOccurred": "error",
     "notification": "notice",
     "postToolUse": "progress",
+    "subagentStart": "background_start",
+    "subagentStop": "background_end",
 }
 
 
@@ -38,7 +40,10 @@ def configuration():
             "timeoutSec": 2,
         }
         if event == "notification":
-            command["matcher"] = "permission_prompt|elicitation_dialog"
+            command["matcher"] = "permission_prompt|elicitation_dialog|shell_completed"
+        if event == "postToolUse":
+            # Older configurations don't subscribe to shell completions.
+            command["args"].append("--background")
         hooks[event] = [command]
     return {"version": 1, "hooks": hooks}
 
@@ -51,11 +56,45 @@ class Event(NamedTuple):
     pane: str = ""
 
 
+def background(sid, at, kind, source, identifier):
+    if not isinstance(identifier, str) or not identifier:
+        return None
+    ref = hashlib.sha256(f"{source}:{identifier}".encode()).hexdigest()
+    return Event(sid, at, kind, ref)
+
+
+def shell_event(progress, data):
+    """Recognize CLI control markers, not arbitrary lines in command output."""
+    tool, args, result = data.get("toolName"), data.get("toolArgs"), data.get("toolResult")
+    if tool not in ("bash", "read_bash", "stop_bash"):
+        return None
+    if not isinstance(args, dict) or not isinstance(result, dict) or result.get("resultType") != "success":
+        return None
+    text = result.get("textResultForLlm")
+    if not isinstance(text, str):
+        return None
+    tail = text.rstrip().rpartition("\n")[2]
+    if tool == "bash" and not args.get("detach"):
+        if args.get("mode") == "async":
+            match = re.fullmatch(r"<command started in background with shellId: ([^<>\n]+)>", text.strip())
+        else:
+            match = re.fullmatch(r"<command with shellId: ([^<>]+?) (?:is still running after "
+                                 r"\d+ seconds|moved to background for a new user message)\.[^<>]*>", tail)
+        if match:
+            return background(progress.sid, progress.at, "background_start", "shell", match[1])
+    elif tool in ("read_bash", "stop_bash"):
+        shell = args.get("shellId")
+        if not isinstance(shell, str) or not shell:
+            return None
+        if ((tool == "stop_bash" and tail == f"<command with id: {shell} stopped>") or
+                (tool == "read_bash" and re.fullmatch(
+                    rf"<shellId: {re.escape(shell)} completed with exit code -?\d+>", tail))):
+            return background(progress.sid, progress.at, "background_end", "shell", shell)
+    return None
+
+
 def normalize(event, data, pane=""):
     if not isinstance(data, dict) or event not in EVENTS:
-        return None
-    if any(data.get(k) for k in ("agentId", "agentType", "parentAgentId",
-                                 "agent_id", "agent_type", "parent_agent_id")):
         return None
     sid, at = data.get("sessionId"), data.get("timestamp")
     if not isinstance(sid, str) or not SESSION_ID.fullmatch(sid):
@@ -63,7 +102,23 @@ def normalize(event, data, pane=""):
     if type(at) is not int or not 0 < at < 253402300800000:
         return None
     kind = EVENTS[event]
+    if event in ("subagentStart", "subagentStop"):
+        if data.get("parentAgentId") != sid:
+            return None
+        return background(sid, at, kind, "agent", data.get("agentId"))
+    if any(data.get(k) for k in ("agentId", "agentType", "parentAgentId",
+                                 "agent_id", "agent_type", "parent_agent_id")):
+        return None
     if kind == "notice":
+        if data.get("notification_type") == "shell_completed":
+            message = data.get("message")
+            if not isinstance(message, str):
+                return None
+            # The command description can itself mention an earlier shell ID.
+            _, marker, tail = message.rpartition(" (shellId: ")
+            match = marker and re.fullmatch(r"(.+)\) has (?:completed successfully|"
+                                            r"exited with exit code -?\d+)\.", tail)
+            return background(sid, at, "background_end", "shell", match[1]) if match else None
         kind = {"permission_prompt": "permission", "elicitation_dialog": "input"}.get(
             data.get("notification_type"))
         if not kind:
@@ -109,11 +164,11 @@ def connect(root, *, monitor=False):
     return db
 
 
-def record(root, event):
+def record(root, event, *additional):
     db = connect(root)
     try:
         with db:
-            db.execute("INSERT OR IGNORE INTO events VALUES (?, ?, ?, ?, ?)", event)
+            db.executemany("INSERT OR IGNORE INTO events VALUES (?, ?, ?, ?, ?)", (event, *additional))
     finally:
         db.close()
 
@@ -121,8 +176,14 @@ def record(root, event):
 def main():
     try:
         os.umask(0o077)
-        event = normalize(sys.argv[1], json.load(sys.stdin.buffer), os.getenv("TMUX_PANE", ""))
+        data = json.load(sys.stdin.buffer)
+        event = normalize(sys.argv[1], data, os.getenv("TMUX_PANE", ""))
         if event:
+            if event.kind == "progress" and sys.argv[2:] == ["--background"]:
+                shell = shell_event(event, data)
+                if shell:
+                    record(home(), event, shell)
+                    return
             record(home(), event)
     except Exception:
         # Never echo payloads, emit hook decisions, or interfere with a CLI turn.

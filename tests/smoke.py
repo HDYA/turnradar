@@ -127,12 +127,12 @@ def smoke():
         wait_for(out, lambda rows: rows.keys() == ids and all(
             r["status"] == "unknown" for r in rows.values()), "two existing sessions in one PID")
 
-        def start_interactive():
+        def start_interactive(*options):
             master, slave = pty.openpty()
             stack.callback(os.close, master)
             fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 150, 0, 0))
             sid = str(uuid.uuid4())
-            proc = spawn([*cli, "--session-id", sid, "--name", "测试: Radar", "-i", "Reply done."],
+            proc = spawn([*cli, *options, "--session-id", sid, "--name", "测试: Radar", "-i", "Reply done."],
                          cwd=folder, stdin=slave, stdout=slave, stderr=slave)
             os.close(slave)
             threading.Thread(target=drain, args=(master,), daemon=True).start()
@@ -157,6 +157,15 @@ def smoke():
         acp.stdin.close()
         acp.wait(timeout=10)
         wait_for(second, lambda rows: not rows, "empty after final process exit")
+
+        server.tool = ("bash", {"command": "sleep 5", "mode": "async",
+                                "description": "Wait on a synthetic background job"})
+        shell, waiting, _ = start_interactive("--allow-tool", "shell(sleep)")
+        wait_for(second, lambda rows: shell in rows and rows[shell]["status"] == "waiting_background",
+                 "main stop with attached shell still running")
+        wait_for(second, lambda rows: shell in rows and rows[shell]["status"] == "idle",
+                 "background shell and follow-up turn finished")
+        finish(waiting)
 
         server.tool = ("ask_user", {"message": "Choose a color", "requestedSchema": {"properties": {
             "color": {"type": "string", "enum": ["red", "blue"]}}}})

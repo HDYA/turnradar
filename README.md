@@ -32,7 +32,7 @@ turnradar --demo --tui-style fancy --tui-grid-columns 2 --interval 10 --lang zh-
 turnradar --demo --web
 ```
 
-`--demo` uses six fictional sessions, one per status. Their names, IDs,
+`--demo` uses seven fictional sessions, one per status. Their names, IDs,
 directories and pane labels are built in. The clock and elapsed times advance,
 but no live sessions, hooks or tmux panes are queried. No Copilot installation
 is needed. The terminal and web page label the demo. With no output selected,
@@ -40,7 +40,7 @@ is needed. The terminal and web page label the demo. With no output selected,
 or `--json-file PATH`. All outputs share the same synthetic snapshot, and
 the JSON format is unchanged. `--demo` cannot be combined with `--hook-config`.
 
-`--demo` 仅使用六个虚构会话，覆盖全部状态。名称、ID、目录和窗格均为预设值，
+`--demo` 仅使用七个虚构会话，覆盖全部状态。名称、ID、目录和窗格均为预设值，
 时间会更新，不探测真实会话、钩子数据或 tmux 窗格，也不需要安装 Copilot。
 单独使用时启动终端界面。与网页或 JSON 文件同时演示终端时，请显式加 `--tui`。
 各输出共享同一份演示数据，JSON 格式不变。不能与 `--hook-config` 同用。
@@ -71,6 +71,15 @@ The monitor never installs hooks automatically. The hook reads JSON on stdin,
 returns no output or decision, and does not contact a UI. Policy restrictions,
 disabled hooks, a sandbox that disallows local writes, or a missing interpreter
 can prevent delivery. A missing event cannot be reconstructed.
+
+**Upgrading for background waits:** if your generated `turnradar.json` predates
+`subagentStart` or `shell_completed`, move the old file outside `hooks/` and
+repeat the setup above. Restart the monitor and use the new hooks in new or
+resumed CLI sessions. Old configurations still track foreground activity only.
+
+**升级后台等待监测：** 如果原来生成的 `turnradar.json` 中没有 `subagentStart`
+或 `shell_completed`，将旧文件移出 `hooks/`，按上面的步骤重新生成，并重启
+监测器。新开或恢复的 CLI 会话加载新配置后生效，先前漏掉的事件不会补录。
 
 ## Outputs
 
@@ -142,7 +151,8 @@ turnradar --tui --tui-style dashboard --tui-color off --tui-columns name,status 
 
 Use `--tui-style dashboard` for an attention count, a color-coded legend and
 a symbol beside each row. **◆** means a permission request, **?** a question
-and **!** a blocking error. **▶** means working, **○** idle and **◌** unknown.
+and **!** a blocking error. **▶** means working, **◷** waiting for background
+work, **○** idle and **◌** unknown.
 The symbols remain visible even when the status column is hidden. On short
 screens the legend gives way to session rows. Column
 selection and row sorting work just as in the plain table. The dashboard uses
@@ -150,7 +160,7 @@ color on interactive terminals unless you pass `--tui-color off`. Omit the
 style option or use `--tui-style plain` for the original table.
 
 `--tui --tui-style dashboard` 在顶部汇总需要关注的会话和各状态数量。
-**◆** 等待授权、**?** 等待回答、**!** 错误、**▶** 工作中、**○** 空闲、
+**◆** 等待授权、**?** 等待回答、**!** 错误、**▶** 工作中、**◷** 等待后台、**○** 空闲、
 **◌** 未知。隐藏状态列后仍可通过符号辨认状态。终端高度不足时，优先显示会话行，
 收起图例。选列和排序与普通表格一致。
 交互式终端默认使用彩色；加 `--tui-color off` 可关闭颜色。
@@ -214,7 +224,7 @@ fit. Redirected output always omits `cwd`; selecting only `cwd` requires a TTY.
 The table is monochrome by default (`--tui-color off`). Use `--tui-color on`
 to color the status label, or the first nonblank cell if the status column
 is hidden. Permission requests are yellow, questions magenta, errors red,
-working green, idle cyan and unknown gray. Colors are terminal-only; redirected
+working green, background waits blue, idle cyan and unknown gray. Colors are terminal-only; redirected
 output stays plain.
 
 默认英文；指定 `--lang zh-CN` 可切换帮助、诊断、终端和网页。请在运行 Copilot
@@ -227,7 +237,7 @@ TurnRadar，不影响 Copilot。重定向输入或输出时不监听 `q`。语�
 将 `tmux` 换成 `cwd` 可改为显示工作目录。重定向时不输出工作目录。
 表格默认单色（`--tui-color off`）。`--tui --tui-color on` 为状态文字着色；
 状态列隐藏时，改为首个非空白单元格着色。黄色表示等待授权，紫色表示等待回答，
-红色表示错误，绿色表示工作中，青色表示空闲，灰色表示未知。重定向时不着色。
+红色表示错误，绿色表示工作中，蓝色表示等待后台，青色表示空闲，灰色表示未知。重定向时不着色。
 
 ### Sorting terminal rows
 
@@ -239,7 +249,7 @@ turnradar --tui --tui-sort cwd --tui-columns id,name
 ```
 
 - `status-duration`: group by status in this order: `waiting_permission`,
-  `waiting_input`, `error`, `working`, `idle`, `unknown`. Within each group,
+  `waiting_input`, `error`, `working`, `waiting_background`, `idle`, `unknown`. Within each group,
   show the longest time in the current state first, unknown durations last.
 - `cwd`: sort by the full recorded working directory, missing directories last.
 - `id`: sort by the full Copilot session ID, not the displayed prefix.
@@ -251,7 +261,7 @@ It never adds a column or changes JSON or web order.
 `--tui-sort` 必须配合 `--tui` 使用。上例按项目排列会话而不显示路径。
 省略排序选项时，默认需要关注的会话优先，两组内各按完整 ID 排序。
 
-- `status-duration`：依次按等待授权、等待回答、错误、工作中、空闲、未知分组。
+- `status-duration`：依次按等待授权、等待回答、错误、工作中、等待后台、空闲、未知分组。
   组内按当前状态持续时间从长到短排列，时长未知的排在组末。
 - `cwd`：按记录的完整工作目录排序，缺失目录的排在最后。
 - `id`：按完整 Copilot 会话 ID 排序，不使用显示的短 ID。
@@ -294,7 +304,8 @@ last refresh. Localization never changes this contract.
 | `notification` / `permission_prompt` | `waiting_permission` |
 | `notification` / `elicitation_dialog` | `waiting_input` |
 | Successful `ask_user` completion or matching tool-call reference | Clear the corresponding wait; retain other pending waits |
-| Main `agentStop` | `idle` unless a blocking error remains; **not** proof of success |
+| Main `agentStop` | `error` if blocked, `waiting_background` if attached work remains, otherwise `idle`; **not** proof of success |
+| Last tracked background job ends | `waiting_background` becomes `idle`; a new main turn is `working` |
 | `errorOccurred` with `recoverable: false` | `error` until a new turn or session |
 | `sessionEnd`, disappearance of the live lock, or process death | Remove the row |
 
@@ -306,8 +317,23 @@ blocking error. Version 1.0.129 did not supply a tool-call ID on the permission
 notification in our smoke check. In that case a parallel tool completion cannot
 prove approval: the wait can stay visible until a new prompt, main stop, failure,
 or exit. Uncorrelated simultaneous requests of the same type cannot be counted
-individually. Subagent hooks, background shell/agent notifications, recoverable
+individually. Subagent activity, background shell/agent notifications, recoverable
 errors, silence, and `assistant.turn_end` are not requests for attention.
+
+`waiting_background` means the foreground has stopped but at least one
+attached shell or direct subagent is still outstanding. It does **not** count
+as needing attention. Starting a new turn does not forget pending jobs.
+TurnRadar pairs `subagentStart` / `subagentStop` by agent ID and recognizes
+Copilot CLI 1.0.129's shell ID markers in `postToolUse` and `shell_completed`
+(including `read_bash` and `stop_bash` results). Detached shells do not count.
+These markers are version-dependent: a missing start can look idle, and a
+missing completion can leave a wait until the session ends or resumes with a
+new lock. No process counts, terminal text or transcripts are used to guess.
+
+主回合停止后，如果仍有未结束的附着式 Shell 或直接子 Agent，显示为
+`waiting_background`（等待后台），不计入“需要关注”。主回合继续时恢复“工作中”。
+独立运行的 `detach` 进程不计入等待。若 CLI 未发送启动或结束事件，可能误显空闲
+或持续等待；不会通过读取终端或对话历史补猜状态。
 
 Discovery uses **observations, not a stable CLI API**: under
 `$COPILOT_HOME/session-state` (default `~/.copilot/session-state`), it checks
@@ -332,8 +358,8 @@ users on a shared machine can reach the web port. Prefer the private file or
 terminal there. No transcripts (`events.jsonl`), historical messages, terminal
 contents, or CLI credentials are read for discovery.
 
-Only the session ID, event time, normalized transition, optional hashed tool
-reference and optional pane ID enter the SQLite handoff. No raw hook payloads,
+Only the session ID, event time, normalized transition, optional hashed tool,
+shell or agent reference and optional pane ID enter the SQLite handoff. No raw hook payloads,
 prompts, responses, tool arguments/results, commands or working paths are
 logged or saved. `$COPILOT_HOME/turnradar/` is private (`0700`), the database
 is `0600`. The monitor prunes old records for absent sessions only after an

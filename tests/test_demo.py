@@ -57,7 +57,8 @@ class DemoTests(unittest.TestCase):
                 self.assertEqual(view["updated"], snapshot["updated_at"])
                 self.assertIn(catalog("en")["demo_notice"], view["notices"])
                 self.assertEqual(view["attention"], 3)
-                self.assertEqual(len(view["rows"]), 6)
+                self.assertEqual(len(view["rows"]), 7)
+                self.assertIn("waiting_background", {r["status"] for r in view["rows"]})
                 for row, session in zip(view["rows"], snapshot["sessions"], strict=True):
                     self.assertEqual((row["id"], row["status"]), (session["id"], session["status"]))
                     self.assertEqual(session["tmux"]["session"], "demo")

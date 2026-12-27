@@ -101,6 +101,23 @@ class TransitionTests(unittest.TestCase):
                 self.assertEqual(reduce_events([activity, stop])[:2], ("working", iso(activity.at)))
         self.assertEqual(reduce_events([event("postToolUse", 9), stop])[0], "idle")
 
+    def test_only_direct_agents_pending_after_main_stop_count_as_background(self):
+        child = dict(agentId=OTHER, parentAgentId=SID, agentType="explore")
+        start = event("subagentStart", 2, **child)
+        done = event("subagentStop", 9, **child)
+        self.assertIsNotNone(start)
+        self.assertIsNone(event("subagentStart", 1, agentId="nested", parentAgentId=OTHER))
+        self.assertIsNone(event("agentStop", 5, sessionId=OTHER, **child))
+        events = [event("userPromptSubmitted"), start, event("agentStop", 4)]
+        self.assertEqual(reduce_events(events[:2])[0], "working")
+        self.assertEqual(reduce_events(events[::-1])[:2], ("waiting_background", iso(START + 4)))
+        self.assertEqual(reduce_events(events + [done])[:2], ("idle", iso(START + 9)))
+        for wait, expected in ((event("userPromptSubmitted", 6), "working"),
+                               (event("notification", 6, notification_type="permission_prompt"),
+                                "waiting_permission"),
+                               (event("errorOccurred", 6, recoverable=False), "error")):
+            self.assertEqual(reduce_events(events + [wait, done])[0], expected)
+
 
 class Fixture(unittest.TestCase):
     def setUp(self):
@@ -220,6 +237,68 @@ class Fixture(unittest.TestCase):
         self.assertLess(text.index("aabbccdd-ab"), text.index("aabbccdd-aa"))
         self.collector.close()
         self.assertEqual(self.collector.collect().sessions, before.sessions)
+
+    def test_background_hooks_track_concurrent_work_across_turns_but_not_locks(self):
+        self.lock()
+        self.lock(OTHER)
+        hooks = configuration()["hooks"]
+
+        def send(name, offset, **data):
+            hook = hooks[name][0]
+            payload = {"sessionId": SID, "timestamp": START + offset, **data}
+            if "matcher" in hook:
+                self.assertIn(data["notification_type"], hook["matcher"].split("|"))
+            result = subprocess.run([hook["exec"], *hook["args"]], cwd=self.root,
+                                    env=dict(os.environ, COPILOT_HOME=str(self.root)),
+                                    input=json.dumps(payload).encode(), capture_output=True, timeout=3)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+
+        def shell(offset, text, tool="bash", **args):
+            send("postToolUse", offset, toolName=tool, toolArgs=args, toolCallId=PRIVATE,
+                 toolResult={"resultType": "success", "textResultForLlm": text})
+
+        def state():
+            rows = {s.id: s for s in self.collector.collect().sessions}
+            self.assertEqual(rows[OTHER].status, "idle")
+            return rows[SID].status, rows[SID].status_since
+
+        send("agentStop", 1, sessionId=OTHER)
+        shell(2, f"<command started in detached background with shellId: {PRIVATE}>",
+              mode="async", detach=True)
+        send("agentStop", 3)
+        self.assertEqual(state()[0], "idle")
+        shell(4, f"<command started in background with shellId: {PRIVATE}>", mode="async")
+        shell(5, "<command with shellId: 0 is still running after 30 seconds. More details.>")
+        send("agentStop", 7)
+        self.assertEqual(state(), ("waiting_background", iso(START + 7)))
+        send("subagentStart", 6, agentId=OTHER, parentAgentId=SID)
+        self.assertEqual(state(), ("waiting_background", iso(START + 7)))
+        send("notification", 8, notification_type="shell_completed",
+             message=f'Shell command "{PRIVATE}" (shellId: {PRIVATE}) has exited with exit code 1.')
+        send("subagentStop", 9, agentId=OTHER, parentAgentId=SID)
+        self.collector.close()
+        self.assertEqual(state(), ("waiting_background", iso(START + 7)))
+        send("userPromptSubmitted", 10)
+        self.assertEqual(state()[0], "working")
+        send("agentStop", 11)
+        self.assertEqual(state(), ("waiting_background", iso(START + 11)))
+        send("notification", 12, notification_type="shell_completed",
+             message='Shell command "retry (shellId: old)" (shellId: 0) has completed successfully.')
+        self.assertEqual(state(), ("idle", iso(START + 12)))
+        for at, tool, result in ((13, "read_bash", f"{PRIVATE}\n<shellId: 0 completed with exit code 0>"),
+                                 (16, "stop_bash", "<command with id: 0 stopped>")):
+            shell(at, "<command started in background with shellId: 0>", mode="async")
+            shell(at + 1, result, tool, shellId="0")
+            send("agentStop", at + 2)
+            self.assertEqual(state()[0], "idle")
+        shell(19, "<command started in background with shellId: 0>", mode="async")
+        send("agentStop", 20)
+        self.assertEqual(state()[0], "waiting_background")
+        self.lock(pid=999, at=START + 21)
+        send("agentStop", 22)
+        self.assertEqual(state()[0], "idle")
+        for file in (self.root / "turnradar").iterdir():
+            self.assertNotIn(PRIVATE.encode(), file.read_bytes())
 
     def test_end_and_resume_with_new_lock_and_different_pane(self):
         self.lock()

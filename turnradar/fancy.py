@@ -11,6 +11,7 @@ ICONS = {
     "waiting_input": (" ### ", "#   #", "  ## ", "     ", "  #  "),
     "error": ("  #  ", "  #  ", "  #  ", "     ", "  #  "),
     "working": ("#    ", "###  ", "#####", "###  ", "#    "),
+    "waiting_background": (" ### ", "# # #", "# ###", "#   #", " ### "),
     "idle": (" ### ", "#   #", "#   #", "#   #", " ### "),
     "unknown": ("  #  ", "#   #", "     ", "#   #", "  #  "),
 }
@@ -21,7 +22,7 @@ def style(text, code, color):
 
 
 def badge(text, state, color):
-    # Bright backgrounds keep the six familiar hues, with dark lettering except on gray.
+    # Use bright backgrounds with dark lettering except on gray.
     code = STATE_COLORS[state]
     return style(text, "97;100" if state == "unknown" else f"30;{code + 70}", color)
 

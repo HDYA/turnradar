@@ -30,7 +30,8 @@ SNAP = Snapshot("2026-12-01T10:04:30.000Z", (
 
 class OutputTests(unittest.TestCase):
     def test_status_colors_preserve_plain_text_and_reset_per_cell(self):
-        states = ("working", "idle", "waiting_permission", "waiting_input", "error", "unknown")
+        states = ("working", "waiting_background", "idle", "waiting_permission", "waiting_input",
+                  "error", "unknown")
         snap = Snapshot(SNAP.updated_at, tuple(
             Session(f"{i:08x}" + SNAP.sessions[0].id[8:], "编译 \t", state, None, cwd=CWD)
             for i, state in enumerate(states)))
@@ -224,9 +225,10 @@ class OutputTests(unittest.TestCase):
             row("4", "waiting_input", minutes_59), row("5", "waiting_permission", minutes_59),
             row("6", "waiting_input", two_hours), row("7", "waiting_input", two_hours),
             row("1", "unknown"), row("8", "idle", two_hours), row("9", "working", minutes_59),
+            row("a", "waiting_background", two_hours),
         ))
-        for flags, expected in (([], "234567189"), (["--tui-sort", "status-duration"], "567423981"),
-                                (["--tui-sort=id"], "123456789")):
+        for flags, expected in (([], "234567189a"), (["--tui-sort", "status-duration"], "5674239a81"),
+                                (["--tui-sort=id"], "123456789a")):
             with self.subTest(flags=flags), redirect_stdout(io.StringIO()) as stdout, \
                     patch("turnradar.cli.Collector.collect", return_value=snap):
                 args = parse(["--tui", "--tui-columns", "name", *flags])

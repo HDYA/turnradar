@@ -9,9 +9,10 @@ import unicodedata
 
 
 TUI_COLUMNS = ("id", "status", "duration", "name", "cwd", "tmux")
-STATE_COLORS = {"working": 32, "idle": 36, "waiting_permission": 33,
+STATE_COLORS = {"working": 32, "waiting_background": 34, "idle": 36, "waiting_permission": 33,
                 "waiting_input": 35, "error": 31, "unknown": 90}
-STATUS_ORDER = ("waiting_permission", "waiting_input", "error", "working", "idle", "unknown")
+STATUS_ORDER = ("waiting_permission", "waiting_input", "error", "working",
+                "waiting_background", "idle", "unknown")
 
 
 def status_duration_key(session):
@@ -86,9 +87,11 @@ EN = {
     "unknown": "Unknown",
     "idle": "Idle",
     "working": "Working",
+    "waiting_background": "Waiting for background",
     "waiting_input": "Waiting for input",
     "waiting_permission": "Waiting for permission",
-    "short_status": {"waiting_input": ("Input", "Ask"), "waiting_permission": ("Permit", "Perm")},
+    "short_status": {"waiting_input": ("Input", "Ask"), "waiting_permission": ("Permit", "Perm"),
+                     "waiting_background": ("Background", "BG")},
     "error": "Error",
     "empty": "No live sessions",
     "live": "Live",
@@ -142,8 +145,10 @@ ZH = {
     "name": "会话", "id": "短 ID", "status": "状态", "duration": "持续时间",
     "time": "时长", "cwd": "工作目录", "dir": "目录", "pane": "窗格",
     "unknown": "未知", "idle": "空闲", "working": "工作中",
+    "waiting_background": "等待后台",
     "waiting_input": "等待回答", "waiting_permission": "等待授权", "error": "错误",
-    "short_status": {"waiting_input": ("待回答", "回答"), "waiting_permission": ("待授权", "授权")},
+    "short_status": {"waiting_input": ("待回答", "回答"), "waiting_permission": ("待授权", "授权"),
+                     "waiting_background": ("等后台", "后台")},
     "empty": "没有在线会话", "live": "实时更新", "connecting": "正在连接…",
     "disconnected": "更新中断，正在重试。上次数据可能已过期。",
     "updated": "更新于", "attention": "需要关注", "sessions": "在线会话",

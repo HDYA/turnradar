@@ -105,7 +105,7 @@ class FancyTests(unittest.TestCase):
             self.assertRegex("".join(art), "[⠁-⣿]")
             self.assertTrue(all(width(line) <= 41 for line in art))
 
-    def test_six_distinct_status_blocks_and_monochrome_grid(self):
+    def test_distinct_status_blocks_and_monochrome_grid(self):
         for lang in ("en", "zh-CN"):
             t = catalog(lang)
             for columns, across in ((40, 1), (98, 2), (124, 3)):
@@ -127,6 +127,17 @@ class FancyTests(unittest.TestCase):
                         for value in (session.name, f"%{i + 100}", f"project{i}", session.id[:8]):
                             self.assertIn(value, text)
                     self.assertEqual(len(backgrounds), 6)
+
+    def test_background_wait_has_a_distinct_badge_without_requesting_attention(self):
+        snap = Snapshot(SNAP.updated_at, (
+            Session("00112233", "Build", "waiting_background", None), SNAP.sessions[4]))
+        for lang, label in (("en", "Waiting for background"), ("zh-CN", "等待后台")):
+            t = catalog(lang)
+            text = render(snap, t, columns=144, height=28, color=True, grid_columns=2)
+            self.assertIn(f"0 {t['attention']}", text)
+            self.assertIn(f"◷ {label}", text)
+            self.assertIn(f"○ {t['idle']}", text)
+            self.assertEqual(len(set(re.findall(r"\033\[\d+;(10\d)m[ ▀▄█]*[▀▄█]", text))), 2)
 
     def test_compact_cards_keep_identities_and_report_overflow(self):
         for columns, height in ((20, 10), (80, 8), (80, 11), (98, 13)):
