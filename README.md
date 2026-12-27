@@ -8,7 +8,7 @@ stop a Copilot session.
 ## Quick start
 
 Run on the machine that hosts Copilot CLI. Use Python 3.10+ and a native
-`copilot` executable. The runtime uses only the Python standard library.
+`copilot` executable. No third-party Python packages are required.
 
 ```sh
 git clone https://github.com/HDYA/turnradar.git
@@ -137,6 +137,7 @@ style option or use `--tui-style plain` for the original table.
 
 ```sh
 turnradar --tui --tui-style fancy
+turnradar --tui --tui-style fancy --tui-grid-columns 2 --interval 3
 turnradar --tui --tui-style fancy --tui-sort status-duration --interval 3 --lang zh-CN
 turnradar --tui --tui-style fancy --tui-columns status,name,cwd --tui-color off
 ```
@@ -150,11 +151,30 @@ around the session name or ID and report how many sessions do not fit.
 each card even if the text label is hidden. `--tui-color off` keeps the
 symbols and borders without color.
 
+On a wide screen, `--tui-grid-columns 2` limits the grid to two cards per
+row instead of adding more columns. Use any positive integer with `fancy`.
+Cards grow to fill the width and use spare rows for bigger status blocks
+and a large session name (or the first selected field if the name is hidden).
+Resizing or adding sessions shrinks the decoration first. Narrow windows
+can show fewer columns. Omit the option for the original automatic grid.
+
+The large lettering uses Unicode Braille cells, not terminal font settings,
+so it works inside tmux. It uses system PangoCairo and local fonts on Linux
+when available. Without them you still get larger state icons. The ordinary
+text remains selectable either way. Redirected output ignores `--tui-grid-columns`.
+
 `--tui-style fancy` 把每个会话显示为一张卡片。顶部色块标出状态和符号，
 右侧是持续时间，下方显示会话名、短 ID、窗格和工作目录。卡片按指定顺序
 从左到右排列，窗口变窄时自动减少列数，高度不足时优先保留名称或 ID，
 并提示未显示的会话数。可用 `--tui-columns` 选字段并调整顺序。
 隐藏状态文字或用 `--tui-color off` 关闭颜色后，仍可用符号识别状态。
+
+宽屏可用 `--tui-grid-columns 2` 限制每行最多两张卡片，数字可换成任意正整数，
+仅适用于 `fancy`。卡片会随窗口变宽，用多余的行放大状态色块和会话名（隐藏名称时
+放大第一个选中字段）。高度不足时先收起装饰，宽度不足时自动减列。不指定则保持原布局。
+Linux 上如有系统 PangoCairo 和对应字体，会用点阵字符绘制大字，在 tmux 里也能使用，
+无需调整终端字号。缺少支持时仍会放大状态图标，原文始终保留，方便复制。
+重定向输出时忽略 `--tui-grid-columns`。
 
 ### Choosing terminal columns
 

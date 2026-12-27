@@ -39,12 +39,15 @@ def parse(argv):
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--tui", action="store_true")
     parser.add_argument("--tui-style", choices=TUI_STYLES)
+    parser.add_argument("--tui-grid-columns", type=int)
     parser.add_argument("--tui-columns")
     parser.add_argument("--tui-color", choices=("on", "off"))
     parser.add_argument("--tui-sort", choices=TUI_SORTS)
     parser.add_argument("--hook-config", action="store_true")
     args = parser.parse_args(argv)
     if not args.tui and (args.tui_style or args.tui_color or args.tui_sort):
+        raise ValueError
+    if args.tui_grid_columns is not None and (args.tui_style != "fancy" or args.tui_grid_columns < 1):
         raise ValueError
     if args.tui_columns is not None:
         fields = tuple(key.strip() for key in args.tui_columns.split(","))
@@ -117,6 +120,8 @@ def run(args, t, stop, key_fd=None):
             tui_text = t | {"exit": t["key_exit"]} if key_fd is not None else t
             color = terminal.tty and (args.tui_color == "on" if args.tui_color else dashboard)
             options = dict(show_cwd=terminal.tty, fields=args.tui_columns, color=color)
+            if terminal.tty and args.tui_grid_columns is not None:
+                options["grid_columns"] = args.tui_grid_columns
         first = True
         while not stop.is_set():
             phase = "scan_error"
@@ -179,6 +184,8 @@ def main():
             print(t["sort_help"], file=sys.stderr)
         if any(arg.split("=", 1)[0] == "--tui-style" for arg in argv):
             print(t["style_help"], file=sys.stderr)
+        if any(arg.split("=", 1)[0] == "--tui-grid-columns" for arg in argv):
+            print(t["grid_help"], file=sys.stderr)
         return 2
     t = catalog(args.lang)
     if args.help:

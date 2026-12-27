@@ -4,12 +4,13 @@ import os
 import re
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, PropertyMock, patch
 
 from turnradar.cli import parse, run
 from turnradar.discovery import Location
 from turnradar.display import catalog, width
 from turnradar.fancy import render
+from turnradar.lettering import lettering
 from turnradar.monitor import Session, Snapshot
 
 
@@ -22,6 +23,88 @@ SNAP = Snapshot("2026-12-01T10:04:30.000Z", tuple(
 
 
 class FancyTests(unittest.TestCase):
+    def test_grid_columns_require_fancy_and_a_positive_count(self):
+        for flags in (["--tui"], ["--web"], ["--tui", "--tui-style=dashboard"],
+                      ["--tui", "--tui-style=plain"], ["--tui-style=fancy"]):
+            with self.subTest(flags=flags), self.assertRaises(ValueError):
+                parse([*flags, "--tui-grid-columns=2"])
+        for value in ("", "0", "-1", "1.5", "auto"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                parse(["--tui", "--tui-style=fancy", "--tui-grid-columns", value])
+
+    def test_grid_resizes_without_displacing_sessions_or_changing_fields(self):
+        args = parse(["--tui", "--tui-style=fancy", "--tui-grid-columns", "2",
+                      "--tui-columns=id,name", "--tui-color=off"])
+        sizes = [(120, 36), (240, 36), (40, 36), (240, 10)]
+        stop = Mock()
+        stop.is_set.side_effect = [False] * len(sizes) + [True]
+        with patch("turnradar.cli.Collector.collect", return_value=SNAP), \
+                patch("turnradar.cli.Terminal") as terminal:
+            tty = terminal.return_value
+            tty.tty = True
+            type(tty).columns = PropertyMock(side_effect=[w for w, _ in sizes])
+            type(tty).height = PropertyMock(side_effect=[h for _, h in sizes])
+            self.assertEqual(run(args, catalog("zh-CN"), stop), 0)
+            frames = [call.args[0] for call in tty.show.call_args_list]
+        self.assertEqual(len(frames), len(sizes))
+        for frame, (w, h) in zip(frames, sizes):
+            lines = frame.splitlines()
+            self.assertEqual(lines[1].count("╭"), 1 if w == 40 else 2)
+            self.assertEqual(frame.count("╯"), 6)
+            self.assertTrue(all(width(line) <= w for line in lines))
+            self.assertLessEqual(len(lines), h)
+            self.assertNotIn("\033", frame)
+            self.assertNotIn("project", frame)
+            self.assertNotIn("等待授权", frame)
+            for s in SNAP.sessions:
+                self.assertLess(frame.index(s.id[:8]), frame.index(s.name))
+        self.assertGreater(len(frames[1].splitlines()), len(frames[0].splitlines()))
+        self.assertIn("█", frames[1])
+        self.assertNotIn("█", frames[-1])
+
+    def test_large_badges_and_copyable_text_with_or_without_system_fonts(self):
+        for lang in ("zh-CN", "en"):
+            t = catalog(lang)
+            with patch("turnradar.fancy.lettering", return_value=()):
+                fallback = render(SNAP, t, columns=200, height=36, grid_columns=2)
+                self.assertIn("█", fallback)
+                self.assertNotRegex(fallback, "[⠁-⣿]")
+            colored = render(SNAP, t, columns=200, height=36, grid_columns=2, color=True)
+            text = render(SNAP, t, columns=200, height=36, grid_columns=2)
+            self.assertEqual(re.sub(r"\033\[[0-9;]+m", "", colored), text)
+            blocks = re.findall(r"\033\[\d+;(10\d)m[ ▀▄█]*[▀▄█]", colored)
+            self.assertEqual(len(set(blocks)), 6)
+            for s in SNAP.sessions:
+                for frame in (fallback, text):
+                    self.assertIn(s.name, frame)
+                    self.assertIn(t[s.status], frame)
+                    self.assertIn(s.id[:8], frame)
+
+    def test_grid_does_not_reformat_redirected_output(self):
+        def capture(*flags):
+            stop = Mock()
+            stop.is_set.side_effect = [False, True]
+            args = parse(["--tui", "--tui-style=fancy", *flags])
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(run(args, catalog("en"), stop), 0)
+            return output.getvalue()
+
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, COPILOT_HOME=root), \
+                patch("turnradar.cli.Collector.collect", return_value=SNAP):
+            redirected = capture("--tui-grid-columns=1")
+            self.assertEqual(redirected, capture())
+            self.assertNotIn("project", redirected)
+            self.assertNotRegex(redirected, "[⠁-⣿█]")
+
+    def test_system_lettering_fits_an_odd_cell_width(self):
+        if not lettering("Build", 41, 4):
+            self.skipTest("No local font renderer")
+        for title in ("Build", "A very long title " * 10):
+            art = lettering(title, 41, 4)
+            self.assertEqual(len(art), 4)
+            self.assertRegex("".join(art), "[⠁-⣿]")
+            self.assertTrue(all(width(line) <= 41 for line in art))
+
     def test_six_distinct_status_blocks_and_monochrome_grid(self):
         for lang in ("en", "zh-CN"):
             t = catalog(lang)
