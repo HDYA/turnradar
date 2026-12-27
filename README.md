@@ -102,7 +102,9 @@ JSON、终端和网页共享同一快照。网页轮询（按毫秒取整）和�
   the pane first, preserve session names ahead of paths, and show the end of
   a path when only part fits. `#<short ID>` means unnamed; `—` means
   unavailable. Working directories are omitted from redirected output, JSON
-  and the web view. On a TTY the display refreshes in place.
+  and the web view. On a TTY all three styles update only changed rows,
+  clearing stale text and repainting the screen after a resize. Redirected
+  output still contains one complete snapshot per refresh.
 - **Web:** open the printed `http://127.0.0.1:PORT/` on the same host. There
   are no remote assets or write endpoints. `/sessions.json` serves the same
   v1 bytes as the file, even if file export is off. The page keeps the last

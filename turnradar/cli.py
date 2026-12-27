@@ -90,15 +90,18 @@ def run(args, t, stop, key_fd=None):
         return 1
     warned = set()
     notices = set()
+    web = terminal = None
 
     def warn(key):
         notices.add(key)
         if key not in warned:
             report(key)
+            if terminal and sys.stderr.isatty():
+                # A diagnostic on the same screen may have moved or scrolled it.
+                terminal.invalidate()
             warned.add(key)
 
     collector = Collector(home(), warn)
-    web = terminal = None
     failure = None
     try:
         if args.json_file:
@@ -142,7 +145,7 @@ def run(args, t, stop, key_fd=None):
                 view = sorted_snapshot(snapshot, args.tui_sort)
                 columns = terminal.columns
                 tui_messages = messages
-                if style == "fancy" and terminal.tty:
+                if terminal.tty:
                     tui_messages = [clip(message, columns) for message in messages]
                 if dashboard and terminal.tty:
                     options["height"] = terminal.height - len(tui_messages)

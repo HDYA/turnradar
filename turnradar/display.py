@@ -1,7 +1,10 @@
 from dataclasses import replace
 from datetime import datetime
+from itertools import zip_longest
 import shutil
+import signal
 import sys
+import threading
 import unicodedata
 
 
@@ -336,8 +339,14 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, c
 class Terminal:
     def __init__(self):
         self.tty = sys.stdout.isatty()
+        self._size = None
+        self._lines = []
+        self._winch = None
         if self.tty:
             print("\033[?1049h\033[?25l", end="", flush=True)
+            # A pane may shrink and grow back to the same size between refreshes.
+            if hasattr(signal, "SIGWINCH") and threading.current_thread() is threading.main_thread():
+                self._winch = signal.signal(signal.SIGWINCH, lambda *_: self.invalidate())
 
     @property
     def columns(self):
@@ -347,13 +356,32 @@ class Terminal:
     def height(self):
         return shutil.get_terminal_size().lines if self.tty else None
 
+    def invalidate(self):
+        self._size = None
+
     def show(self, content):
-        if self.tty:
-            content = "\n".join(content.splitlines()[:self.height])
-            print("\033[H\033[2J" + content, end="", flush=True)
-        else:
+        if not self.tty:
             print(content, flush=True)
+            return
+
+        size = shutil.get_terminal_size()
+        lines = content.splitlines()[:size.lines]
+        if self._size != size:
+            self._size = size
+            output = "\033[H\033[2J" + "\n".join(lines)
+        else:
+            # Address physical rows, not character offsets: ANSI and wide glyphs
+            # are already included in each self-contained rendered line.
+            pairs = zip_longest(self._lines, lines, fillvalue="")
+            output = "".join(f"\033[{row};1H\033[2K{new}"
+                             for row, (old, new) in enumerate(pairs, 1) if old != new)
+        if output:
+            print(output, end="", flush=True)
+        self._lines = lines
 
     def close(self):
+        if self._winch is not None:
+            signal.signal(signal.SIGWINCH, self._winch)
+            self._winch = None
         if self.tty:
             print("\033[?25h\033[?1049l", end="", flush=True)
