@@ -196,6 +196,17 @@ or JSON exports. Session names and tmux labels stay as recorded.
 默认跟随 `--lang`（未指定时为英文）。切换不改变当前排序、终端、其他用户的页面
 或 JSON 导出。自动更新时保留所选语言；浏览器允许会话存储时，刷新本标签页也会保留。
 
+### Choosing web columns
+
+Open **Settings** to show or hide **Time in state** and **Pane**. Both are
+visible by default. Changes apply immediately to this tab and survive reloads
+when session storage is available. Hiding a column keeps the current sort.
+This only changes the display, not the data sent to the browser.
+
+打开 **设置**，勾选或取消勾选 **持续时间** 和 **窗格**。两列默认显示。
+更改立即生效，只影响当前标签页；浏览器允许会话存储时，刷新页面后仍保留。
+隐藏列不会改变当前排序，也不会减少发送到浏览器的数据。
+
 ### Sharing the web view through an SSH local forward
 
 By default `--web` listens on `127.0.0.1` with an automatically selected port
@@ -345,7 +356,7 @@ Working directories are sorted on the server, never included in the web view.
 Neither `--json-file` nor `/sessions.json` changes order. Existing `--tui-sort`
 commands still sort only the terminal. Use one flag or the other, not both.
 
-In the browser, click **Session**, **Status**, **Time in state** or **tmux**
+In the browser, click **Session**, **Status**, **Time in state** or **Pane**
 to sort that field. Click again to reverse the arrow. Durations start longest
 first; missing durations and panes stay last. Status uses the priority above.
 This choice survives live updates in that tab. Reload to restore server order.
@@ -362,7 +373,7 @@ This choice survives live updates in that tab. Reload to restore server order.
 即使排序列被隐藏或缩短。工作目录仅在服务端用于排序，不发送到网页。
 文件和 `/sessions.json` 顺序不变。旧选项 `--tui-sort` 仍只影响终端，不能与 `--sort` 同用。
 
-点击网页的会话、状态、持续时间或 tmux 列头即可按该列排序，再点一次反转方向。
+点击网页的会话、状态、持续时间或窗格列头即可按该列排序，再点一次反转方向。
 持续时间默认从长到短，未知时长和缺失的窗格始终排在最后。当前标签页自动更新时
 会保留选择，不影响其他设备；重新加载页面可恢复服务端顺序。
 

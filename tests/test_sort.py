@@ -67,8 +67,7 @@ class SortTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse([*flags, "--sort=id"])
 
-    @unittest.skipUnless(shutil.which("node"), "browser script test requires Node.js")
-    def test_header_clicks_sort_live_rows_without_parsing_localized_labels(self):
+    def run_browser(self, drive):
         web = Web("zh-CN", catalog("zh-CN"))
         self.addCleanup(web.close)
         web.publish(SNAP, SNAP.encode())
@@ -89,7 +88,13 @@ class SortTests(unittest.TestCase):
           const setTimeout = fn => {tick = fn;};
           const clearTimeout = () => {};
         """
-        drive = """
+        result = subprocess.run(["node", "-"], input=harness + script + drive, text=True,
+                                capture_output=True, check=True, timeout=5)
+        return result.stdout.splitlines()
+
+    @unittest.skipUnless(shutil.which("node"), "browser script test requires Node.js")
+    def test_header_clicks_sort_live_rows_without_parsing_localized_labels(self):
+        result = self.run_browser("""
           (async () => {
             await new Promise(setImmediate);
             function order() {
@@ -104,8 +109,42 @@ class SortTests(unittest.TestCase):
             data.rows = data.rows.slice(1);
             await tick(); order();
           })();
-        """
-        result = subprocess.run(["node", "-"], input=harness + script + drive, text=True,
-                                capture_output=True, check=True, timeout=5)
-        self.assertEqual(result.stdout.splitlines(), [
+        """)
+        self.assertEqual(result, [
             "2413", "4312", "2134", "4213", "1324", "3241", "4231", "4123", "2143", "143"])
+
+    @unittest.skipUnless(shutil.which("node"), "browser script test requires Node.js")
+    def test_optional_columns_follow_live_rows_without_changing_the_sort(self):
+        result = self.run_browser("""
+          (async () => {
+            await new Promise(setImmediate);
+            function capture() {
+              const visible = nodes.head.children.filter(h => !h.hidden).map(h => h.textContent);
+              console.log(JSON.stringify([visible, nodes.list.children[0].children.map(c => c.textContent)]));
+            }
+            function toggle(field) {
+              const input = nodes["show-" + field];
+              input.checked = !input.checked;
+              input.onchange();
+            }
+            nodes.head.children[3].onclick();
+            capture();
+            toggle("pane");
+            capture();
+            toggle("duration");
+            nodes.language.value = "en";
+            nodes.language.onchange();
+            data.updated = "next";
+            data.rows = data.rows.filter(r => r.name !== "Alpha");
+            await tick();
+            capture();
+            toggle("pane");
+            capture();
+          })();
+        """)
+        self.assertEqual(list(map(json.loads, result)), [
+            [["会话 ↕", "状态 ↕", "持续时间 ↕", "窗格 ↑"], ["Alpha", "等待授权", "2分", "dev:build %2"]],
+            [["会话 ↕", "状态 ↕", "持续时间 ↕"], ["Alpha", "等待授权", "2分"]],
+            [["Session ↕", "Status ↕"], ["Charlie", "Working"]],
+            [["Session ↕", "Status ↕", "Pane ↑"], ["Charlie", "Working", "dev:build %5"]],
+        ])
