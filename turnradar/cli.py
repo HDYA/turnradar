@@ -57,7 +57,9 @@ def parse(argv):
     parser.add_argument("--discover-homes", action="store_true")
     parser.add_argument("--list-homes", action="store_true")
     parser.add_argument("--json-file", type=Path)
-    parser.add_argument("--web", action="store_true")
+    server = parser.add_mutually_exclusive_group()
+    server.add_argument("--web", action="store_true")
+    server.add_argument("--serve-json", action="store_true")
     parser.add_argument("--web-port", type=web_port)
     parser.add_argument("--web-allow-host", action="append", type=web_host, default=[])
     parser.add_argument("--tui", action="store_true")
@@ -70,17 +72,20 @@ def parse(argv):
     order.add_argument("--tui-sort", choices=SORTS)
     parser.add_argument("--hook-config", action="store_true")
     args = parser.parse_args(argv)
+    serving = args.web or args.serve_json
     home_options = args.copilot_home or args.discover_homes or args.list_homes
     if "" in args.copilot_home or (home_options and (args.demo or args.hook_config)):
         raise ValueError
-    if args.list_homes and (args.tui or args.web or args.json_file):
+    if args.list_homes and (args.tui or serving or args.json_file):
         raise ValueError
-    if (args.web_port or args.web_allow_host) and (not args.web or args.hook_config):
+    if args.serve_json and args.hook_config:
+        raise ValueError
+    if (args.web_port or args.web_allow_host) and (not serving or args.hook_config):
         raise ValueError
     if args.demo:
         if args.hook_config:
             raise ValueError
-        if not (args.web or args.json_file):
+        if not (serving or args.json_file):
             args.tui = True
     if args.sort and (not (args.tui or args.web) or args.hook_config):
         raise ValueError
@@ -93,7 +98,7 @@ def parse(argv):
         if not args.tui or len(set(fields)) != len(fields) or not set(fields).issubset(TUI_COLUMNS):
             raise ValueError
         args.tui_columns = fields
-    if not args.help and not (args.hook_config or args.json_file or args.tui or args.web or args.list_homes):
+    if not args.help and not (args.hook_config or args.json_file or args.tui or serving or args.list_homes):
         raise ValueError
     return args
 
@@ -171,9 +176,10 @@ def run(args, t, stop, key_fd=None):
             for path in scan_roots(configured, args.discover_homes, warn):
                 print(plain(str(path)))
             return 0
-        if args.web:
+        if args.web or args.serve_json:
             phase = "web_error"
-            web = Web(args.lang, t, args.interval, port=args.web_port or 0, allowed_hosts=args.web_allow_host)
+            web = Web(args.lang, t, args.interval, port=args.web_port or 0,
+                      allowed_hosts=args.web_allow_host, json_only=args.serve_json)
         if args.tui:
             phase = "tui_error"
             terminal = Terminal()
@@ -208,7 +214,8 @@ def run(args, t, stop, key_fd=None):
                 phase = "web_error"
                 web.publish(view, encoded, notice_keys)
                 if first:
-                    print(f"{t['url']}: {web.url}", flush=True)
+                    label = t["json_url"] if args.serve_json else t["url"]
+                    print(f"{label}: {web.url}", flush=True)
             if terminal:
                 phase = "tui_error"
                 messages = [t[key] for key in notice_keys]
