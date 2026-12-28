@@ -38,6 +38,10 @@ class FancyTests(unittest.TestCase):
             try {
               const page = await browser.newPage({viewport:{width:1280, height:800}});
               const ids = () => page.locator("#list small").allTextContents();
+              const sameRow = (...selectors) => page.evaluate(selectors => {
+                const boxes = selectors.map(s => document.querySelector(s).getBoundingClientRect());
+                return Math.max(...boxes.map(b => b.top)) < Math.min(...boxes.map(b => b.bottom));
+              }, selectors);
               const across = () => page.locator("#list article").evaluateAll(tiles => {
                 const tops = tiles.map(tile => tile.getBoundingClientRect().top);
                 return tops.filter(y => y === tops[0]).length;
@@ -49,6 +53,7 @@ class FancyTests(unittest.TestCase):
               await page.reload();
               await page.waitForSelector("#list > *");
               assert.equal(await page.inputValue("#layout"), "tile");
+              assert.ok(await sameRow("h1", "#attention", "#total", "#head button", "#language", "#settings"));
               assert.ok(await across() > 2);
               await page.click("#head button:first-child");
               await page.click("#head button:first-child");
@@ -71,6 +76,7 @@ class FancyTests(unittest.TestCase):
               await page.setViewportSize({width:320, height:640});
               await page.selectOption("#language", "zh-CN");
               assert.equal(await page.locator("#layout option:checked").textContent(), "大卡片");
+              assert.ok(await sameRow("h1", "#attention", "#total", "#language", "#settings"));
               assert.equal(await across(), 1);
               assert.match(await page.locator(".working").innerText(), /工作中/);
               await page.click("#head button:first-child");
@@ -89,6 +95,8 @@ class FancyTests(unittest.TestCase):
               assert.deepEqual(await ids(), ascending);
               await page.click("#reset");
               assert.equal(await page.locator("#list .row").count(), order.length);
+              assert.ok(await sameRow("h1", "#attention", "#total", "#language", "#settings"));
+              assert.ok(!await sameRow("h1", "#head button"));
               assert.ok(await page.isHidden("#limit"));
             } finally { await browser.close(); }
           })();
