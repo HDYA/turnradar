@@ -1,7 +1,7 @@
 # TurnRadar
 
 **Know when it's your turn.** Watch local GitHub Copilot CLI sessions from one
-terminal, browser tab, or JSON file. No special launcher, tmux, account connection,
+terminal, browser tab, JSON file, or HTTP endpoint. No special launcher, tmux, account connection,
 or external dashboard is required. TurnRadar cannot answer, approve, resume, or
 stop a Copilot session.
 
@@ -30,19 +30,20 @@ sessions appear as `unknown`**, not idle. Enable hooks to see activity.
 turnradar --demo
 turnradar --demo --tui-style fancy --tui-grid-columns 2 --interval 10 --lang zh-CN
 turnradar --demo --web
+turnradar --demo --serve-json
 ```
 
 `--demo` uses seven fictional sessions, one per status. Their names, IDs,
 directories and pane labels are built in. The clock and elapsed times advance,
 but no live sessions, hooks or tmux panes are queried. No Copilot installation
 is needed. The terminal and web page label the demo. With no output selected,
-`--demo` starts the TUI. Use `--tui` explicitly when combining it with `--web`
-or `--json-file PATH`. All outputs share the same synthetic snapshot, and
+`--demo` starts the TUI. Use `--tui` explicitly when combining it with `--web`,
+`--serve-json` or `--json-file PATH`. All outputs share the same synthetic snapshot, and
 the JSON format is unchanged. `--demo` cannot be combined with `--hook-config`.
 
 `--demo` 仅使用七个虚构会话，覆盖全部状态。名称、ID、目录和窗格均为预设值，
 时间会更新，不探测真实会话、钩子数据或 tmux 窗格，也不需要安装 Copilot。
-单独使用时启动终端界面。与网页或 JSON 文件同时演示终端时，请显式加 `--tui`。
+单独使用时启动终端界面。与网页、JSON 服务或文件同时演示终端时，请显式加 `--tui`。
 各输出共享同一份演示数据，JSON 格式不变。不能与 `--hook-config` 同用。
 
 ### Opt in to user-level hooks
@@ -128,6 +129,7 @@ discovered paths in lexical order. Home options cannot be combined with
 ```sh
 turnradar --help
 turnradar --json-file sessions.json
+turnradar --serve-json --interval 3
 turnradar --tui
 turnradar --tui --tui-columns id,status,name,tmux
 turnradar --tui --tui-columns name,status,cwd --lang zh-CN
@@ -184,6 +186,23 @@ JSON、终端和网页共享同一快照。网页轮询（按毫秒取整）和�
   On SSH, forward the printed port from your own computer if needed, e.g.
   `ssh -N -L 43123:127.0.0.1:43123 user@host` (replace both ports and the host).
 
+### JSON over HTTP
+
+Use `--serve-json` instead of `--web` to serve the latest v1 snapshot without
+the dashboard or `/view.json`. GET the printed URL (`/`) or `/sessions.json`.
+Both return the same `application/json` bytes as `--json-file`, without
+requiring a file. You can still add `--json-file PATH` or `--tui`.
+
+```sh
+turnradar --serve-json --web-port 43857 --interval 3
+# In another terminal on the same machine:
+curl http://127.0.0.1:43857/
+```
+
+`--serve-json` 与 `--web` 二选一。访问启动时打印的地址（`/`）或 `/sessions.json`
+即可获取最新的 v1 状态快照，内容与 `--json-file` 一致，无需写文件。此模式不提供网页或
+`/view.json`，仍可同时使用 `--json-file PATH` 或 `--tui`。
+
 ### Web preferences
 
 Under **Settings → View**, choose **Tile** for the original compact cards or
@@ -225,8 +244,8 @@ last only for the current page.
 
 ### Sharing the web view through an SSH local forward
 
-By default `--web` listens on `127.0.0.1` with an automatically selected port
-and accepts only `127.0.0.1` or `localhost` as the HTTP host. SSH preserves the
+By default both `--web` and `--serve-json` listen on `127.0.0.1` with an automatically selected port
+and accept only `127.0.0.1` or `localhost` as the HTTP host. SSH preserves the
 browser's `Host` header. To open the page from another device on a trusted LAN,
 replace `192.168.1.23` below with the **SSH client's** LAN IPv4 address, not
 the phone's or server's address.
@@ -246,7 +265,8 @@ It does not change the bind address or authenticate clients. Anyone who can
 reach the forward can read the page and JSON. Limit the local firewall to
 trusted devices and stop the tunnel with Ctrl+C when finished.
 
-在远端启动 TurnRadar，在本地电脑运行 SSH。把两条命令中的 `192.168.1.23`
+在远端启动 TurnRadar（只需要 JSON 时把 `--web` 换成 `--serve-json`），在本地电脑运行 SSH。
+把两条命令中的 `192.168.1.23`
 都换成本地电脑的局域网 IPv4 地址。手机访问 `http://本地电脑IP:8080/`。
 `--web-port` 固定远端回环端口；`--web-allow-host` 精确匹配浏览器地址栏中的
 IPv4 和端口，可重复指定。远端仍然只监听 `127.0.0.1`。这不是身份认证，

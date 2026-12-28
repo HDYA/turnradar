@@ -33,13 +33,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response_only(403)
             self.end_headers()
             return
-        data = self.server.pages.get(self.path)
-        if data is None:
+        page = self.server.pages.get(self.path)
+        if page is None:
             self.send_response_only(404)
             self.end_headers()
             return
+        mime, data = page
         self.send_response(200)
-        mime = "text/html" if self.path == "/" else "application/json"
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
@@ -55,8 +55,16 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Web:
-    def __init__(self, lang, t, interval=1.0, *, port=0, allowed_hosts=()):
+    def __init__(self, lang, t, interval=1.0, *, port=0, allowed_hosts=(), json_only=False):
         self.t = t
+        self.page = None if json_only else self.render_page(lang, interval)
+        self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self.server.allowed_hosts = frozenset(allowed_hosts)
+        self.url = f"http://127.0.0.1:{self.server.server_port}/"
+        self.thread = Thread(target=self.server.serve_forever, daemon=True)
+
+    @staticmethod
+    def render_page(lang, interval):
         template = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
         messages = {}
         for code in ("en", "zh-CN"):
@@ -65,19 +73,21 @@ class Web:
         template = template.replace("@STATUS_ORDER@", json.dumps(STATUS_ORDER))
         template = template.replace("@MARKERS@", json.dumps(MARKERS))
         template = template.replace("@INTERVAL_MS@", str(round(interval * 1000)))
-        self.page = template.replace("@LANG@", lang).replace(
+        return template.replace("@LANG@", lang).replace(
             "@MESSAGES@", json.dumps(messages, ensure_ascii=False)).encode()
-        self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-        self.server.allowed_hosts = frozenset(allowed_hosts)
-        self.url = f"http://127.0.0.1:{self.server.server_port}/"
-        self.thread = Thread(target=self.server.serve_forever, daemon=True)
 
     def publish(self, snapshot, encoded, notices=()):
-        view = {"updated": snapshot.updated_at, "rows": list(rows(snapshot, self.t)),
-                "notice_keys": notices, "notices": [self.t.get(key, key) for key in notices],
-                "attention": sum(s.status in ATTENTION for s in snapshot.sessions)}
-        self.server.pages = {"/": self.page, "/sessions.json": encoded,
-                             "/view.json": json.dumps(view, ensure_ascii=False).encode()}
+        status = ("application/json", encoded)
+        pages = {"/sessions.json": status}
+        if self.page is None:
+            pages["/"] = status
+        else:
+            view = {"updated": snapshot.updated_at, "rows": list(rows(snapshot, self.t)),
+                    "notice_keys": notices, "notices": [self.t.get(key, key) for key in notices],
+                    "attention": sum(s.status in ATTENTION for s in snapshot.sessions)}
+            pages["/"] = ("text/html", self.page)
+            pages["/view.json"] = ("application/json", json.dumps(view, ensure_ascii=False).encode())
+        self.server.pages = pages
         if not self.thread.is_alive():
             self.thread.start()
 

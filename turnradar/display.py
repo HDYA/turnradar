@@ -46,7 +46,7 @@ def sorted_snapshot(snapshot, mode):
 EN = {
     "usage": ("Usage: turnradar [--demo] [--json-file PATH] [--tui [--tui-style MODE] [--tui-grid-columns N] "
               "[--tui-columns LIST] [--tui-color on|off]] [--sort MODE | --tui-sort MODE] "
-              "[--web [--web-port PORT] [--web-allow-host HOST]...] "
+              "[(--web | --serve-json) [--web-port PORT] [--web-allow-host HOST]...] "
               "[--interval SECONDS] [--lang en|zh-CN]\n"
               "       turnradar [--copilot-home PATH]... [--discover-homes] (--list-homes | OUTPUTS)"),
     "intro": "Know when it's your turn. Monitor local Copilot CLI sessions (read-only).",
@@ -78,8 +78,9 @@ EN = {
                   "    Unknown durations sort last within each status. Full ID breaks ties."),
     "cwd_tty": "Working directories require an interactive terminal. Select another column too.",
     "web_help": "Serve an auto-updating page on loopback.",
-    "web_port_help": "With --web, set the 127.0.0.1 listening port (1–65535; default: automatic).",
-    "web_host_help": "With --web, also accept an exact browser Host (IPv4:PORT) for SSH forwarding. Repeatable.",
+    "serve_json_help": "Serve only the live JSON snapshot at / and /sessions.json on loopback.",
+    "web_port_help": "With --web or --serve-json, set the 127.0.0.1 port (1–65535; default: automatic).",
+    "web_host_help": "With --web or --serve-json, accept an extra Host (IPv4:PORT) for SSH forwarding. Repeatable.",
     "interval_help": "Refresh data and all outputs every 0.01–2147483.647 seconds (default: 1).",
     "lang_help": "Select the interface language (default: en).",
     "hook_help": "Print opt-in user hook configuration and exit.",
@@ -95,6 +96,7 @@ EN = {
     "web_error": "Cannot start the local web server.",
     "tui_error": "Cannot write to the terminal.",
     "url": "Local view",
+    "json_url": "Local JSON",
     "hint": "Unknown: no reliable activity yet. Enable hooks for new turns.",
     "no_events": "No events yet",
     "no_activity": "No main turn activity yet",
@@ -144,7 +146,7 @@ EN = {
 ZH = {
     "usage": ("用法：turnradar [--demo] [--json-file PATH] [--tui [--tui-style MODE] [--tui-grid-columns N] "
               "[--tui-columns LIST] [--tui-color on|off]] [--sort MODE | --tui-sort MODE] "
-              "[--web [--web-port PORT] [--web-allow-host HOST]...] "
+              "[(--web | --serve-json) [--web-port PORT] [--web-allow-host HOST]...] "
               "[--interval SECONDS] [--lang en|zh-CN]\n"
               "      turnradar [--copilot-home PATH]... [--discover-homes] (--list-homes | 输出选项)"),
     "intro": "轮到你时，一目了然。只读监测本机 Copilot CLI 会话。",
@@ -175,8 +177,9 @@ ZH = {
                   "    持续时间未知的排在组末，目录缺失的排在最后。并列时按完整 ID 排序。"),
     "cwd_tty": "工作目录只在交互式终端显示。重定向时请至少选择一个其他列。",
     "web_help": "在本机回环地址提供自动刷新的网页。",
-    "web_port_help": "配合 --web，指定 127.0.0.1 上的监听端口（1–65535，默认自动选择）。",
-    "web_host_help": "配合 --web，额外允许 SSH 转发时浏览器使用的精确地址（IPv4:端口），可重复指定。",
+    "serve_json_help": "在本机回环地址的 / 和 /sessions.json 仅提供实时 JSON 快照。",
+    "web_port_help": "配合 --web 或 --serve-json，指定 127.0.0.1 上的监听端口（1–65535，默认自动选择）。",
+    "web_host_help": "配合 --web 或 --serve-json，额外允许 SSH 转发时的精确地址（IPv4:端口），可重复指定。",
     "interval_help": "数据采集及全部输出的刷新间隔，0.01–2147483.647 秒（默认 1 秒）。",
     "lang_help": "选择界面语言（默认 en）。",
     "hook_help": "输出可选的用户级钩子配置并退出。",
@@ -192,6 +195,7 @@ ZH = {
     "web_error": "无法启动本地网页服务。",
     "tui_error": "无法写入终端。",
     "url": "本地网页",
+    "json_url": "本地 JSON",
     "hint": "未知：尚无可靠的活动证据。启用钩子可观察新回合。",
     "no_events": "尚未收到事件",
     "no_activity": "尚无主回合活动",
@@ -230,7 +234,7 @@ def help_text(t):
                ("--tui-grid-columns N", "grid_help"),
                ("--tui-columns LIST", "columns_help"), ("--tui-color on|off", "color_help"),
                ("--sort MODE", "sort_help"), ("--tui-sort MODE", "tui_sort_help"),
-               ("--web", "web_help"),
+               ("--web", "web_help"), ("--serve-json", "serve_json_help"),
                ("--web-port PORT", "web_port_help"), ("--web-allow-host HOST", "web_host_help"),
                ("--interval SECONDS", "interval_help"),
                ("--lang en|zh-CN", "lang_help"), ("--hook-config", "hook_help"),

@@ -122,7 +122,8 @@ class OutputTests(unittest.TestCase):
             self.assertEqual(list(path.parent.iterdir()), [path])
 
     def test_output_selection_and_same_snapshot(self):
-        for flags in (["--json-file", "out"], ["--tui"], ["--web"],
+        for flags in (["--json-file", "out"], ["--tui"], ["--web"], ["--serve-json"],
+                      ["--serve-json", "--tui", "--json-file", "out"],
                       ["--web", "--tui", "--json-file", "out"]):
             with self.subTest(flags=flags), patch("turnradar.cli.Web") as web, \
                     patch("turnradar.cli.export") as writer, \
@@ -136,7 +137,7 @@ class OutputTests(unittest.TestCase):
                 self.assertEqual(writer.called, "--json-file" in flags)
                 if writer.called:
                     self.assertEqual(writer.call_args.args[1], SNAP.encode())
-                self.assertEqual(web.called, "--web" in flags)
+                self.assertEqual(web.called, "--web" in flags or "--serve-json" in flags)
                 if web.called:
                     web.return_value.publish.assert_called_once_with(SNAP, SNAP.encode(), [])
                 self.assertEqual(NAME in stdout.getvalue(), "--tui" in flags)
@@ -186,6 +187,44 @@ class OutputTests(unittest.TestCase):
                     self.assertEqual(view["notices"], [t["metadata"]])
                 with urlopen(web.url + "sessions.json", timeout=2) as response:
                     self.assertEqual(response.read(), empty.encode())
+
+    def test_serve_json_refreshes_the_raw_snapshot_without_a_dashboard(self):
+        empty = Snapshot("2026-12-01T10:04:33.000Z", ())
+        forwarded = "192.168.1.23:43857"
+        stop = Event()
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()) as out, \
+                patch("turnradar.cli.home", return_value=Path(d)), \
+                patch("turnradar.cli.Collector.collect", side_effect=[SNAP, empty]):
+            dest = Path(d) / "sessions.json"
+            snapshots = iter((SNAP, empty))
+
+            def check(_):
+                expected = next(snapshots)
+                url = out.getvalue().split()[-1]
+                self.assertEqual(dest.read_bytes(), expected.encode())
+                for path in ("", "sessions.json"):
+                    with urlopen(Request(url + path, headers={"Host": forwarded}), timeout=2) as response:
+                        self.assertEqual(response.headers.get_content_type(), "application/json")
+                        self.assertEqual(response.headers["Cache-Control"], "no-store")
+                        self.assertEqual(response.read(), dest.read_bytes())
+                for req, status in ((Request(url + "view.json"), 404),
+                                    (Request(url, headers={"Host": "192.168.1.23:43858"}), 403)):
+                    with self.assertRaises(HTTPError) as error:
+                        urlopen(req, timeout=2)
+                    self.assertEqual(error.exception.code, status)
+                if expected is empty:
+                    stop.set()
+
+            stop.wait = check
+            args = parse(["--serve-json", "--json-file", str(dest), "--web-allow-host", forwarded])
+            self.assertEqual(run(args, catalog("zh-CN"), stop), 0)
+
+    def test_serve_json_demo_does_not_start_a_terminal(self):
+        args = parse(["--demo", "--serve-json"])
+        self.assertFalse(args.tui)
+        for option in ("--web", "--list-homes", "--hook-config"):
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                parse(["--serve-json", option])
 
     def test_forwarded_web_host_is_opt_in_and_exact_for_every_endpoint(self):
         forwarded = "192.168.1.23:43857"
