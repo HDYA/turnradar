@@ -15,6 +15,9 @@ from typing import NamedTuple
 
 SESSION_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 PANE = re.compile(r"%[0-9]{1,10}")
+AGENT_IDLE_NOTICE = re.compile(
+    r'<system_notification>\nAgent "[^"\r\n]+" \([^()\r\n]+\) has finished '
+    r'processing and is now idle\.\n</system_notification>')
 EVENTS = {
     "sessionStart": "start",
     "sessionEnd": "end",
@@ -188,6 +191,22 @@ def known_agent(root, event):
                              ORDER BY at DESC LIMIT 1""", (event.sid, event.at, event.ref)).fetchone()
 
 
+def delayed_agent_notice(root, event, prompt):
+    if not isinstance(prompt, str) or not AGENT_IDLE_NOTICE.fullmatch(prompt):
+        return False
+    # A queued idle notice can outlive its stop. A newer completion could be
+    # waking the foreground legitimately, so only suppress an unambiguous replay.
+    with closing(connect(root)) as db:
+        last = db.execute("""SELECT at, ref FROM events WHERE sid=? AND at<=?
+                             AND kind='background_end' ORDER BY at DESC LIMIT 1""",
+                          (event.sid, event.at)).fetchone()
+        if not last:
+            return False
+        return db.execute("""SELECT 1 FROM events WHERE sid=? AND at>? AND at<=?
+                             AND ref=? AND kind='agent_start' LIMIT 1""",
+                          (event.sid, last[0], event.at, last[1])).fetchone() is not None
+
+
 def record(root, event, *additional):
     events = (event, *additional)
     try:
@@ -215,6 +234,8 @@ def main():
             if sys.argv[1] == "userPromptSubmitted" and event.kind == "agent_start":
                 if not known_agent(home(), event):
                     return
+            if event.kind == "prompt" and delayed_agent_notice(home(), event, data.get("prompt")):
+                return
             if event.kind == "progress" and sys.argv[2:] == ["--background"]:
                 shell = shell_event(event, data)
                 if shell:

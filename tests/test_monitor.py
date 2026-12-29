@@ -309,6 +309,25 @@ class Fixture(unittest.TestCase):
         self.send_hook("userPromptSubmitted", 2, sessionId=OTHER, agentId=OTHER, parentAgentId=SID)
         self.assertEqual(self.collector.collect().sessions[0].status, "idle")
 
+    def test_delayed_agent_idle_notice_does_not_restart_the_foreground(self):
+        self.lock()
+        child = dict(agentId=OTHER, parentAgentId=SID)
+        notice = ('<system_notification>\nAgent "worker" (general-purpose) has finished '
+                  'processing and is now idle.\n</system_notification>')
+        self.send_hook("subagentStart", 1, **child)
+        self.send_hook("subagentStop", 2, **child)
+        self.send_hook("userPromptSubmitted", 3, sessionId=OTHER, **child)
+        self.send_hook("agentStop", 4)
+        self.send_hook("userPromptSubmitted", 5, prompt=notice)
+        session, = self.collector.collect().sessions
+        self.assertEqual((session.status, session.status_since), ("waiting_background", iso(START + 4)))
+        self.send_hook("userPromptSubmitted", 6, prompt=notice + "\nExplain this.")
+        self.assertEqual(self.collector.collect().sessions[0].status, "working")
+        self.send_hook("subagentStop", 7, **child)
+        self.send_hook("agentStop", 8)
+        self.send_hook("userPromptSubmitted", 9, prompt=notice)
+        self.assertEqual(self.collector.collect().sessions[0].status, "working")
+
     @patch("turnradar.monitor.shells_gone", lambda _: False)
     def test_background_hooks_track_concurrent_work_across_turns_but_not_locks(self):
         self.lock()
