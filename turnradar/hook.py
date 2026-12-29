@@ -108,6 +108,12 @@ def normalize(event, data, pane=""):
         if data.get("parentAgentId") != sid:
             return None
         return background(sid, at, kind, "agent", data.get("agentId"))
+    if event == "userPromptSubmitted" and data.get("agentId") == sid:
+        # A follow-up runs in the child's session without another subagentStart.
+        parent = data.get("parentAgentId")
+        if isinstance(parent, str) and parent != sid and SESSION_ID.fullmatch(parent):
+            return background(parent, at, "agent_start", "agent", sid)
+        return None
     if any(data.get(k) for k in ("agentId", "agentType", "parentAgentId",
                                  "agent_id", "agent_type", "parent_agent_id")):
         return None
@@ -174,6 +180,14 @@ def insert(db, events):
     db.executemany("INSERT OR IGNORE INTO events VALUES (?, ?, ?, ?, ?)", events)
 
 
+def known_agent(root, event):
+    # Foreground-only hook configurations receive prompts but never subagentStop.
+    with closing(connect(root)) as db:
+        return db.execute("""SELECT 1 FROM events WHERE sid=? AND at<=? AND ref=?
+                             AND kind IN ('agent_start', 'background_start')
+                             ORDER BY at DESC LIMIT 1""", (event.sid, event.at, event.ref)).fetchone()
+
+
 def record(root, event, *additional):
     events = (event, *additional)
     try:
@@ -198,6 +212,9 @@ def main():
         data = json.load(sys.stdin.buffer)
         event = normalize(sys.argv[1], data, os.getenv("TMUX_PANE", ""))
         if event:
+            if sys.argv[1] == "userPromptSubmitted" and event.kind == "agent_start":
+                if not known_agent(home(), event):
+                    return
             if event.kind == "progress" and sys.argv[2:] == ["--background"]:
                 shell = shell_event(event, data)
                 if shell:
