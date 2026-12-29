@@ -51,6 +51,10 @@
   #done { margin-left:auto; color:var(--mint); }
   #notices { color:#ffd18c; white-space:pre-line; margin:0 0 10px; }
   section { border:1px solid var(--edge); background:#171f2c; border-radius:16px; overflow:hidden; }
+  #disconnect:not([hidden]) + section { filter:grayscale(1); }
+  #disconnect { position:fixed; top:50%; left:50%; transform:translate(-50%, -50%); z-index:1;
+                pointer-events:none; padding:.65em 1em; border-radius:16px; background:#101722c9;
+                color:white; font-size:clamp(1.4rem, 5vw, 3rem); font-weight:700; white-space:nowrap; }
   .row { display:grid; grid-template-columns:minmax(0,2fr) minmax(var(--status-min,auto),1.5fr);
          grid-auto-flow:column; grid-auto-columns:1fr minmax(0,1.1fr);
          gap:18px; align-items:baseline; padding:18px 22px; border-top:1px solid var(--edge); }
@@ -222,6 +226,7 @@
 </dialog>
 <main>
   <p id="notices" role="status" hidden></p>
+  <div id="disconnect" aria-hidden="true" hidden></div>
   <section>
     <div id="head" class="row" role="group"></div>
     <div id="list"></div>
@@ -405,6 +410,7 @@
     el("head").ariaLabel = t.sort_by;
     limit.placeholder = t.automatic;
     el("empty").textContent = t.empty;
+    el("disconnect").textContent = t.offline;
     signal(el("signal").className || "connecting");
     if (current) render(current);
   }
@@ -416,6 +422,7 @@
     const node = el("signal");
     if (node.className === state && node.ariaLabel === t[state]) return;
     node.className = state;
+    el("disconnect").hidden = state !== "disconnected";
     node.ariaLabel = t[state];
     node.title = state === "disconnected" ? "" : t[state];
     node.tabIndex = state === "disconnected" ? 0 : -1;
