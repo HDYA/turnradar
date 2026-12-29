@@ -205,13 +205,18 @@ curl http://127.0.0.1:43857/
 
 ### Web preferences
 
+Click the **TurnRadar** title or radar icon to enter fullscreen in supported
+browsers. Click again or press **Esc** to exit. If updates stop, a red **Offline**
+badge (an **!** on small screens) replaces the live indicator. Hover over it
+or focus it for details. The last snapshot stays visible while the page retries.
+
 Under **Settings → View**, choose **Tile** for the original compact cards or
 **Large Tile** for a large status icon beside a larger session name, like the
 terminal dashboard. Saved **Fancy tiles** preferences open in **Tile**.
 Both layouts show one card per session with its short ID. Set **Max tiles per row**
 to a positive integer or leave it blank for automatic layout. Narrow windows
-fit fewer tiles, and short windows use more compact cards. Use the sort buttons
-above the cards just like table headers. No terminal flags are needed.
+fit fewer tiles, and short windows use more compact cards. Use **Settings → Sort by**
+in any view, or click a column header in the table. No terminal flags are needed.
 
 Use **English / 简体中文** to switch languages. In all three views, **Settings**
 can hide **Time in state** and **Pane** without changing the sort or removing
@@ -227,10 +232,14 @@ reuse the same browser address **and port**. A different hostname, IP address
 or browser profile has separate preferences. With both stores blocked, changes
 last only for the current page.
 
+浏览器支持全屏时，点击 **TurnRadar** 标题或雷达图标进入全屏，再次点击或按 **Esc** 退出。
+更新中断时，实时状态原位变为红色的 **连接中断**（窄屏显示 **!**），悬停或聚焦可查看详情。
+重试期间保留最后一次成功更新的数据。
+
 在 **设置 → 视图** 中选择 **卡片**，或切换到 **大卡片**，像终端一样用大状态图标和大字号突出会话名。
 原先选择 **Fancy 卡片** 的浏览器会自动沿用普通 **卡片**。两种布局都按会话显示卡片和短 ID。
 **每行最多卡片数** 填正整数，留空自动排列。窗口变窄时自动减列，高度不足时压缩间距。
-卡片上方的排序按钮与表格列头用法相同，无需添加启动参数。
+所有视图均可在 **设置 → 排序** 中选择排序字段，也可直接点击表格列头，无需添加启动参数。
 
 通过网页顶部的 **English / 简体中文** 切换语言。三种视图均可在 **设置** 中显示或隐藏
 **持续时间** 和 **窗格**。隐藏列不会改变排序或减少发送到浏览器的数据。
@@ -392,7 +401,7 @@ Working directories are sorted on the server, never included in the web view.
 Neither `--json-file` nor `/sessions.json` changes order. Existing `--tui-sort`
 commands still sort only the terminal. Use one flag or the other, not both.
 
-In the browser, click **Session**, **Status**, **Time in state** or **Pane**
+In **Settings → Sort by** or the table header, click **Session**, **Status**, **Time in state** or **Pane**
 to sort that field. Click again to reverse the arrow. Durations start longest
 first; missing durations and panes stay last. Status uses the priority above.
 This choice survives live updates and is restored on the next visit.
@@ -409,7 +418,7 @@ This choice survives live updates and is restored on the next visit.
 即使排序列被隐藏或缩短。工作目录仅在服务端用于排序，不发送到网页。
 文件和 `/sessions.json` 顺序不变。旧选项 `--tui-sort` 仍只影响终端，不能与 `--sort` 同用。
 
-点击网页的会话、状态、持续时间或窗格列头即可按该列排序，再点一次反转方向。
+在网页的 **设置 → 排序** 或表格列头中点击会话、状态、持续时间或窗格即可按该列排序，再点一次反转方向。
 持续时间默认从长到短，未知时长和缺失的窗格始终排在最后。
 自动更新时保留选择，下次打开页面时自动恢复。
 
