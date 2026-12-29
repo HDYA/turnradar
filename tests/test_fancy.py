@@ -26,6 +26,53 @@ SNAP = Snapshot("2026-12-01T10:04:30.000Z", tuple(
 
 class FancyTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright tile test")
+    def test_large_tile_details_do_not_shift_the_title_or_neighbor(self):
+        snapshot = Snapshot(SNAP.updated_at, tuple(
+            Session(session.id, "Build", "idle" if evidence else "working", session.status_since,
+                    evidence=evidence)
+            for session, evidence in zip(SNAP.sessions, (None, "turn_stopped", None, None))
+        ))
+        web = Web("zh-CN", catalog("zh-CN"))
+        self.addCleanup(web.close)
+        web.publish(snapshot, snapshot.encode())
+        script = """
+          const {chromium} = require("playwright");
+          const assert = require("node:assert/strict");
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage();
+              await page.goto(process.argv[2]);
+              await page.click("#settings");
+              await page.selectOption("#layout", "large-tile");
+              await page.fill("#limit", "2");
+              await page.click("#done");
+              await page.waitForSelector("article.idle");
+              for (const width of [1280, 860]) {
+                await page.setViewportSize({width, height:800});
+                const cards = await page.locator("article").evaluateAll(items => items.map(item => {
+                  const box = s => item.querySelector(s).getBoundingClientRect();
+                  const top = box(".tile-top"), bottom = box(".tile-meta");
+                  const marker = box(".marker"), title = box("h2");
+                  return {height:item.getBoundingClientRect().height, above:marker.top - top.bottom,
+                          below:bottom.top - marker.bottom, title:title.top - top.bottom};
+                }));
+                assert.deepEqual(cards[0], cards[2]);
+                for (const card of cards) assert.ok(Math.abs(card.above - card.below) < 1);
+                assert.equal(cards[0].title, cards[1].title);
+              }
+              assert.equal(await page.textContent("article.idle .tile-top .evidence"), "主回合已结束");
+              await page.selectOption("#language", "en");
+              await page.setViewportSize({width:320, height:640});
+              assert.equal(await page.textContent("article.idle .evidence"), "Main turn ended");
+              assert.ok(await page.locator("article.idle").evaluate(tile =>
+                tile.scrollWidth <= tile.clientWidth && tile.querySelector(".duration").offsetWidth > 0));
+            } finally { await browser.close(); }
+          })();
+        """
+        subprocess.run(["node", "-", web.url], input=script, text=True, check=True, timeout=20)
+
+    @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright tile test")
     def test_web_tiles_resize_and_remember_layout_without_changing_sort(self):
         web = Web("en", catalog("en"))
         self.addCleanup(web.close)
@@ -49,7 +96,8 @@ class FancyTests(unittest.TestCase):
               const sizes = () => page.locator("article.working").evaluate(tile =>
                 [".marker", "h2"].map(selector => parseFloat(getComputedStyle(tile.querySelector(selector)).fontSize)));
               const statusSizes = () => page.locator("#list .badge").first().evaluate(badge =>
-                [badge, badge.nextElementSibling].map(node => parseFloat(getComputedStyle(node).fontSize)));
+                [badge, badge.parentElement.querySelector(".duration")].map(node =>
+                  parseFloat(getComputedStyle(node).fontSize)));
               await page.goto(process.argv[2]);
               await page.evaluate(() => localStorage.setItem("turnradar.web.v1", JSON.stringify({layout:"fancy"})));
               await page.reload();
