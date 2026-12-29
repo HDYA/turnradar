@@ -7,9 +7,13 @@
   :root { color-scheme:dark; font:16px/1.5 system-ui,sans-serif; background:#10151e;
           color:#eff4ff; --muted:#a8b6ca; --edge:#2a3444; --mint:#6de4bd; --accent:#b9c6da; }
   body { max-width:1080px; margin:0 auto; padding:clamp(8px,1.5vh,16px) 5vw; }
-  header, h1, .summary, footer, .controls { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
-  header { gap:8px 12px; margin-bottom:10px; }
-  h1 { font-size:1.2rem; letter-spacing:-.04em; margin:0; gap:8px; }
+  header, .summary, footer, .controls { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  header { position:relative; gap:8px 12px; margin-bottom:10px; }
+  h1 { font-size:1.2rem; letter-spacing:-.04em; margin:0; }
+  #fullscreen { display:flex; align-items:center; gap:8px; padding:0; border:0; background:none;
+                font:inherit; color:inherit; letter-spacing:inherit; border-radius:6px; }
+  #fullscreen:enabled { cursor:pointer; }
+  #fullscreen:enabled:is(:hover, :focus-visible) { color:var(--mint); }
   h1 svg { width:30px; height:30px; color:var(--mint); }
   .summary { gap:12px; color:var(--muted); font-size:.86rem; }
   .summary > div { display:flex; align-items:center; gap:5px; }
@@ -17,10 +21,17 @@
   #attention { color:#ffca80; }
   header .controls { gap:8px; }
   .controls svg { display:none; }
-  #signal { margin-left:auto; color:var(--muted); font-size:.9rem; }
+  #signal { margin-left:auto; color:var(--muted); font-size:.86rem; white-space:nowrap;
+            box-sizing:border-box; width:7rem; line-height:30px; text-align:center; border-radius:8px; }
   #signal.live { color:var(--mint); }
-  #signal.disconnected { order:2; flex-basis:100%; }
-  #signal.disconnected + .controls { margin-left:auto; }
+  #signal.disconnected { background:#a82435; color:white; font-weight:700; cursor:help;
+                         box-shadow:inset 0 0 0 1px #ff8996; }
+  #signal.disconnected::before { content:"!"; margin-right:6px; }
+  #signal.disconnected:is(:hover, :focus)::after {
+    content:attr(aria-label); position:absolute; top:calc(100% + 6px); right:0; z-index:1;
+    max-width:min(24rem, 90%); padding:8px 12px; border-radius:8px; background:#731d2a;
+    font:.9rem/1.5 system-ui,sans-serif; white-space:normal; text-align:left;
+  }
   select, #settings, dialog button, #limit {
     background:#1b2534; color:inherit; border:1px solid var(--edge); border-radius:8px;
     padding:8px 12px; min-height:40px; font:inherit; font-size:.9rem; cursor:pointer;
@@ -38,8 +49,7 @@
   dialog [type=checkbox] { margin:0; width:18px; height:18px; accent-color:var(--mint); }
   dialog .controls { margin-top:16px; }
   #done { margin-left:auto; color:var(--mint); }
-  #signal.disconnected, #notices { color:#ffd18c; }
-  #notices { white-space:pre-line; margin:0 0 10px; }
+  #notices { color:#ffd18c; white-space:pre-line; margin:0 0 10px; }
   section { border:1px solid var(--edge); background:#171f2c; border-radius:16px; overflow:hidden; }
   .row { display:grid; grid-template-columns:minmax(0,2fr) minmax(var(--status-min,auto),1.5fr);
          grid-auto-flow:column; grid-auto-columns:1fr minmax(0,1.1fr);
@@ -66,11 +76,10 @@
   .error { --accent:#ff9f9f; }
   .tiles { max-width:none; }
   .tiles section { border:0; background:none; border-radius:0; }
-  #tileSort:empty { display:none; }
-  #tileSort { margin-left:auto; }
-  .tiles #head { display:flex; flex-wrap:wrap; gap:6px; background:none; padding:0; }
-  .tiles #head button { background:#1b2534; padding:6px 10px; border-radius:8px; text-align:center; }
-  .tiles #head button.active { box-shadow:inset 0 0 0 1px var(--mint); }
+  .tiles #head { display:none; }
+  #sortOptions { display:grid; grid-template-columns:repeat(2, 1fr); gap:6px; margin-top:6px; }
+  #sortOptions button { padding:6px; }
+  #sortOptions .active { color:var(--mint); border-color:var(--mint); font-weight:600; }
   .tiles #list {
     --gap:16px;
     --preferred:calc((100% + var(--gap)) / var(--across) - var(--gap));
@@ -104,13 +113,7 @@
   .tile h2, .tile-meta > * { unicode-bidi:plaintext; }
   #empty { text-align:center; padding:48px 0; color:var(--muted); }
   footer { justify-content:space-between; margin-top:18px; font-variant-numeric:tabular-nums; }
-  @media(max-width:1200px) {
-    #tileSort:lang(en) { order:1; flex-basis:100%; }
-  }
-  @media(max-width:1023px) {
-    #tileSort { order:1; flex-basis:100%; }
-  }
-  @media(max-width:800px) {
+  @media(max-width:900px) {
     header { column-gap:10px; }
     .summary > div { flex-direction:column; gap:0; line-height:1.2; }
     .language, #settings { position:relative; display:grid; place-items:center; box-sizing:border-box;
@@ -125,14 +128,16 @@
     body { padding-inline:12px; }
     h1 span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
     #head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 6px; padding-inline:6px; }
-    #head button, .tiles #head button { flex:auto; padding-inline:4px; text-align:center; }
+    #head button { flex:auto; padding-inline:4px; text-align:center; }
     .row { grid-auto-flow:row; grid-template-columns:minmax(0,1fr) 1fr; gap:10px; padding:16px; }
     .row > :nth-child(even) { justify-self:end; text-align:right; }
     .row > :nth-child(3):last-child { grid-column:1 / -1; }
   }
-  @media(max-width:440px) {
-    #signal:not(.disconnected) { width:10px; height:10px; border-radius:50%; background:currentColor;
-                                overflow:hidden; text-indent:100%; white-space:nowrap; }
+  @media(max-width:500px) {
+    #signal { width:26px; height:26px; line-height:26px; font-size:0; }
+    #signal:not(.disconnected)::before { content:""; display:inline-block; width:10px; height:10px;
+                                        border-radius:50%; background:currentColor; vertical-align:middle; }
+    #signal.disconnected::before { margin:0; font-size:1rem; }
     header { gap:6px; }
     .summary { flex:1 1 0; flex-wrap:nowrap; align-items:start; gap:8px; font-size:.8rem; text-align:center; }
   }
@@ -147,15 +152,16 @@
 </style>
 <body id="app">
 <header>
-  <h1><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-    <circle cx="20" cy="20" r="18"/><circle cx="20" cy="20" r="11" opacity=".45"/>
-    <path d="M20 20 32 7"/><circle cx="20" cy="20" r="2"/><circle cx="13" cy="26" r="2" fill="currentColor"/>
-  </svg><span>TurnRadar</span></h1>
+  <h1><button id="fullscreen" type="button" disabled>
+    <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <circle cx="20" cy="20" r="18"/><circle cx="20" cy="20" r="11" opacity=".45"/>
+      <path d="M20 20 32 7"/><circle cx="20" cy="20" r="2"/><circle cx="13" cy="26" r="2" fill="currentColor"/>
+    </svg><span>TurnRadar</span>
+  </button></h1>
   <div class="summary">
     <div><strong id="attention">—</strong><span id="attentionLabel"></span></div>
     <div><strong id="total">—</strong><span id="sessionsLabel"></span></div>
   </div>
-  <div id="tileSort"></div>
   <span id="signal" role="status"></span>
   <div class="controls">
     <label class="language">
@@ -189,6 +195,10 @@
       <input id="limit" type="number" min="1" step="1" inputmode="numeric">
     </label>
     <fieldset>
+      <legend id="sort_by"></legend>
+      <div id="sortOptions"></div>
+    </fieldset>
+    <fieldset>
       <legend id="columns"></legend>
       <label><input id="show-duration" type="checkbox"><span id="durationLabel"></span></label>
       <label><input id="show-pane" type="checkbox"><span id="paneLabel"></span></label>
@@ -202,7 +212,7 @@
 <main>
   <p id="notices" role="status" hidden></p>
   <section>
-    <div id="tableSort"><div id="head" class="row" role="group"></div></div>
+    <div id="head" class="row" role="group"></div>
     <div id="list"></div>
     <div id="empty" hidden></div>
   </section>
@@ -215,6 +225,7 @@
   const intervalMs = @INTERVAL_MS@;
   const el = id => document.getElementById(id);
   const language = el("language");
+  const fullscreen = el("fullscreen");
   const layout = el("layout"), limit = el("limit");
   let tileLimit = 0;
   let t;
@@ -284,31 +295,52 @@
     return descending ? -order : order;
   }
   function updateHeaders() {
-    for (const [field, node] of headers) {
+    for (const [field, buttons] of headers) {
       const active = field === sortKey;
-      node.className = active ? "active" : "";
-      node.textContent = t[field] + (active ? (descending ? " ↓" : " ↑") : " ↕");
-      node.ariaLabel = active ? t[field] + ", " + (descending ? t.descending : t.ascending) : t[field];
+      for (const node of buttons) {
+        node.className = active ? "active" : "";
+        node.textContent = t[field] + (active ? (descending ? " ↓" : " ↑") : " ↕");
+        node.ariaLabel = active ? t[field] + ", " + (descending ? t.descending : t.ascending) : t[field];
+      }
     }
   }
   for (const key of ["name", "status", ...optional]) {
-    const button = text("button", "");
-    button.type = "button";
-    button.onclick = () => {
+    const sort = () => {
       descending = key === sortKey ? !descending : key === "duration";
       sortKey = key;
       updateHeaders();
       if (current) render(current);
       savePreferences({sort:sortKey, descending});
     };
-    headers.set(key, button);
-    el("head").append(button);
+    headers.set(key, ["head", "sortOptions"].map(id => {
+      const button = text("button", "");
+      button.type = "button";
+      button.onclick = sort;
+      el(id).append(button);
+      return button;
+    }));
+  }
+  function updateFullscreen() {
+    const label = document.fullscreenElement ? t.exit_fullscreen : t.enter_fullscreen;
+    fullscreen.title = label;
+    fullscreen.ariaLabel = "TurnRadar · " + label;
+  }
+  if (document.fullscreenEnabled) {
+    fullscreen.disabled = false;
+    document.onfullscreenchange = updateFullscreen;
+    fullscreen.onclick = async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch {
+        fullscreen.title = t.fullscreen_unavailable;
+      }
+    };
   }
   el("settings").onclick = () => el("preferences").showModal();
   function setLayout(mode) {
     layout.value = mode;
     el("app").className = mode === "large-tile" ? "tiles large" : mode === "tile" ? "tiles" : "";
-    el(mode === "table" ? "tableSort" : "tileSort").append(el("head"));
     el("limitRow").hidden = limit.disabled = mode === "table";
   }
   layout.onchange = () => {
@@ -327,7 +359,7 @@
   for (const key of optional) {
     const input = el("show-" + key);
     input.onchange = () => {
-      headers.get(key).hidden = !input.checked;
+      for (const button of headers.get(key)) button.hidden = !input.checked;
       if (current) render(current);
       savePreferences({[key]:input.checked});
     };
@@ -341,7 +373,7 @@
     for (const key of optional) {
       const visible = prefs[key] ?? true;
       el("show-" + key).checked = visible;
-      headers.get(key).hidden = !visible;
+      for (const button of headers.get(key)) button.hidden = !visible;
     }
     setLanguage(prefs.lang ?? "@LANG@");
   }
@@ -353,8 +385,9 @@
     language.value = document.documentElement.lang = code;
     t = languages[code];
     updateHeaders();
+    if (document.fullscreenEnabled) updateFullscreen();
     for (const key of ["attention", "sessions", "layout", "settings", ...optional]) el(key + "Label").textContent = t[key];
-    for (const key of ["table", "tile", "large_tile", "per_row", "columns", "reset", "done"]) {
+    for (const key of ["table", "tile", "large_tile", "per_row", "sort_by", "columns", "reset", "done"]) {
       el(key).textContent = t[key];
     }
     el("settingsTitle").textContent = t.settings;
@@ -370,15 +403,18 @@
   };
   function signal(state) {
     const node = el("signal");
-    if (node.className === state && node.textContent === t[state]) return;
+    if (node.className === state && node.ariaLabel === t[state]) return;
     node.className = state;
-    node.textContent = node.title = t[state];
+    node.ariaLabel = t[state];
+    node.title = state === "disconnected" ? "" : t[state];
+    node.tabIndex = state === "disconnected" ? 0 : -1;
+    node.textContent = state === "disconnected" ? t.offline : t[state];
   }
   function sessionItem(row) {
     const id = text("small", row.short);
     id.title = row.id;
     const duration = row.elapsed ? row.elapsed[0] + t[row.elapsed[1]] : "—";
-    const showTime = !headers.get("duration").hidden, showPane = !headers.get("pane").hidden;
+    const showTime = el("show-duration").checked, showPane = el("show-pane").checked;
     if (layout.value !== "table") {
       const item = text("article", "", "tile " + row.status);
       const top = text("div", "", "tile-top");

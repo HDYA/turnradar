@@ -11,6 +11,62 @@ from turnradar.web import Web
 
 
 class WebLanguageTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright header test")
+    def test_fullscreen_and_disconnect_keep_the_header_usable(self):
+        web = Web("en", catalog("en"), interval=0.1)
+        self.addCleanup(web.close)
+        snapshot = Snapshot("initial", ())
+        web.publish(snapshot, snapshot.encode())
+        script = """
+          const {chromium} = require("playwright");
+          const assert = require("node:assert/strict");
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage();
+              page.setDefaultTimeout(3000);
+              let online = true;
+              await page.route("**/view.json", route => online
+                ? route.fulfill({json:{updated:Date.now(), rows:[], notices:[], attention:0}})
+                : route.abort());
+              await page.goto(process.argv[2]);
+              await page.click("h1 span");
+              await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
+              await page.getByRole("button", {name:/Exit fullscreen/}).waitFor();
+              await page.click("h1 svg");
+              await page.waitForFunction(() => !document.fullscreenElement);
+              const measure = () => page.evaluate(() => {
+                const boxes = ["h1", "#signal", "#settings"].map(s =>
+                  document.querySelector(s).getBoundingClientRect());
+                return [document.querySelector("header").offsetHeight,
+                        Math.max(...boxes.map(b => b.top)) < Math.min(...boxes.map(b => b.bottom)),
+                        document.documentElement.scrollWidth <= innerWidth];
+              });
+              for (const [lang, width] of [["en", 1280], ["zh-CN", 960], ["en", 320], ["zh-CN", 320]]) {
+                await page.setViewportSize({width, height:720});
+                await page.selectOption("#language", lang);
+                await page.waitForSelector("#signal.live");
+                const [height] = await measure();
+                online = false;
+                await page.waitForSelector("#signal.disconnected");
+                assert.deepEqual(await measure(), [height, true, true]);
+                await page.focus("#signal");
+                assert.match(await page.getAttribute("#signal", "aria-label"), /stale|过期/);
+                assert.match(await page.locator("#signal").evaluate(node =>
+                  getComputedStyle(node, "::after").content), /stale|过期/);
+                online = true;
+                await page.waitForSelector("#signal.live");
+                assert.deepEqual(await measure(), [height, true, true]);
+              }
+              await page.click("h1 svg");
+              await page.getByRole("button", {name:/退出全屏/}).waitFor();
+              await page.evaluate(() => document.exitFullscreen());
+              await page.getByRole("button", {name:/进入全屏/}).waitFor();
+            } finally { await browser.close(); }
+          })();
+        """
+        subprocess.run(["node", "-", web.url], input=script, text=True, check=True, timeout=20)
+
     @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright layout test")
     def test_chinese_status_names_stay_together_at_body_size(self):
         snapshot = Snapshot("2026-12-01T10:04:30.000Z", (
@@ -127,6 +183,6 @@ class WebLanguageTests(unittest.TestCase):
         self.assertEqual(changed, ["zh-CN", "实时更新", catalog("zh-CN")["metadata"], "会话 ↑", "Alpha",
                                    "空闲 · 主回合已结束", "2分", "未知 · 尚未收到事件"])
         self.assertEqual(refreshed, changed)
-        self.assertEqual(offline[1], catalog("zh-CN")["disconnected"])
-        initial[1] = catalog("en")["disconnected"]
+        self.assertEqual(offline[1], catalog("zh-CN")["offline"])
+        initial[1] = catalog("en")["offline"]
         self.assertEqual(restored, initial)
