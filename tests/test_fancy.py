@@ -48,6 +48,8 @@ class FancyTests(unittest.TestCase):
               });
               const sizes = () => page.locator("article.working").evaluate(tile =>
                 [".marker", "h2"].map(selector => parseFloat(getComputedStyle(tile.querySelector(selector)).fontSize)));
+              const statusSizes = () => page.locator("#list .badge").first().evaluate(badge =>
+                [badge, badge.nextElementSibling].map(node => parseFloat(getComputedStyle(node).fontSize)));
               await page.goto(process.argv[2]);
               await page.evaluate(() => localStorage.setItem("turnradar.web.v1", JSON.stringify({layout:"fancy"})));
               await page.reload();
@@ -56,14 +58,18 @@ class FancyTests(unittest.TestCase):
               assert.ok(await sameRow("h1", "#attention", "#total", "#signal", "#language", "#settings"));
               assert.equal(await page.locator("#head button:visible, #sortOptions button:visible").count(), 0);
               assert.ok(await across() > 2);
+              const compact = await statusSizes();
               await page.click("#settings");
               await page.click("#sortOptions button:first-child");
               await page.click("#sortOptions button:first-child");
               const order = await ids();
               await page.fill("#limit", "2");
               await page.uncheck("#show-pane");
+              const roomy = await statusSizes();
+              assert.ok(roomy.every((size, i) => size > compact[i] && size <= compact[i] * 1.125));
               const [marker, name] = await sizes();
               await page.selectOption("#layout", {label:"Large Tile"});
+              assert.deepEqual(await statusSizes(), roomy);
               const [largeMarker, largeName] = await sizes();
               assert.ok(largeMarker > marker && largeName > name);
               await page.click("#done");
@@ -79,6 +85,7 @@ class FancyTests(unittest.TestCase):
               assert.equal(await page.locator("#layout option:checked").textContent(), "大卡片");
               assert.ok(await sameRow("h1", "#attention", "#total", "#language", "#settings"));
               assert.equal(await across(), 1);
+              assert.deepEqual(await statusSizes(), compact);
               assert.match(await page.locator(".working").innerText(), /工作中/);
               await page.click("#settings");
               assert.equal(await page.textContent("#sortOptions .active"), "会话 ↓");
@@ -97,6 +104,7 @@ class FancyTests(unittest.TestCase):
               assert.deepEqual(await ids(), ascending);
               await page.click("#reset");
               assert.equal(await page.locator("#list .row").count(), order.length);
+              assert.deepEqual(await statusSizes(), roomy);
               assert.ok(await sameRow("h1", "#attention", "#total", "#language", "#settings"));
               assert.ok(!await sameRow("h1", "#head button"));
               assert.ok(await page.isHidden("#limit"));
