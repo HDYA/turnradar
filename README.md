@@ -478,7 +478,10 @@ errors, silence, and `assistant.turn_end` are not requests for attention.
 `waiting_background` means the foreground has stopped but at least one
 attached shell or direct subagent is still outstanding. It does **not** count
 as needing attention. Starting a new turn does not forget pending jobs.
-TurnRadar pairs `subagentStart` / `subagentStop` by agent ID and recognizes
+TurnRadar pairs `subagentStart` / `subagentStop` by agent ID. When `write_agent`
+wakes a previously tracked direct agent without a new `subagentStart`, the
+child's `userPromptSubmitted` reopens its wait on the parent. Multiple prompts
+for the same agent still need just one stop. TurnRadar also recognizes
 Copilot CLI 1.0.129's shell ID markers in `postToolUse` and `shell_completed`
 (including `read_bash` and `stop_bash` results). Detached shells do not count.
 These markers are version-dependent: a missing start can look idle.
@@ -498,6 +501,8 @@ configurations at the same installation path do not need regeneration.
 
 主回合停止后，如果仍有未结束的附着式 Shell 或直接子 Agent，显示为
 `waiting_background`（等待后台），不计入“需要关注”。主回合继续时恢复“工作中”。
+`write_agent` 唤醒已跟踪的直接子 Agent 时，即使没有新的 `subagentStart`，
+也会根据子 Agent 的 `userPromptSubmitted` 恢复等待。同一 Agent 多次收到消息只计一次。
 独立运行的 `detach` 进程不计入等待。Linux 下仅剩 Shell 等待时，若已核实的 CLI
 在对应时间范围内已无可能匹配的子进程，则显示空闲，持续时间未知。不按时长清除，
 不补写结束事件。仍有子 Agent、进程信息不可读或归属不明时保留等待。旧版记录

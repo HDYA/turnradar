@@ -272,21 +272,48 @@ class Fixture(unittest.TestCase):
         self.collector.close()
         self.assertEqual(self.collector.collect().sessions, before.sessions)
 
+    def send_hook(self, name, offset, **data):
+        hook = configuration()["hooks"][name][0]
+        payload = {"sessionId": SID, "timestamp": START + offset, **data}
+        if "matcher" in hook:
+            self.assertIn(data["notification_type"], hook["matcher"].split("|"))
+        result = subprocess.run([hook["exec"], *hook["args"]], cwd=self.root,
+                                env=dict(os.environ, COPILOT_HOME=str(self.root), TMUX_PANE=""),
+                                input=json.dumps(payload).encode(), capture_output=True, timeout=3)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+
+    @patch("turnradar.monitor.shells_gone", lambda _: True)
+    def test_resumed_agent_keeps_parent_waiting_despite_stale_shell(self):
+        self.lock()
+        child = dict(agentId=OTHER, parentAgentId=SID, agentType="general-purpose")
+        record(self.root, background(SID, START, "shell_start", "shell", "old"))
+        self.send_hook("subagentStart", 1, **child)
+        self.send_hook("subagentStop", 2, **child)
+        self.send_hook("userPromptSubmitted", 3)
+        self.send_hook("userPromptSubmitted", 4, sessionId=OTHER, prompt=PRIVATE, **child)
+        self.assertEqual(self.collector.collect().sessions[0].status, "working")
+        self.send_hook("agentStop", 6)
+        self.send_hook("userPromptSubmitted", 5, sessionId=OTHER, prompt=PRIVATE, **child)
+        self.collector.close()
+        session, = self.collector.collect().sessions
+        self.assertEqual((session.status, session.status_since), ("waiting_background", iso(START + 6)))
+        self.send_hook("subagentStop", 7, **child)
+        self.assertEqual(self.collector.collect().sessions[0].status, "idle")
+        for file in (self.root / "turnradar").iterdir():
+            self.assertNotIn(PRIVATE.encode(), file.read_bytes())
+            self.assertNotIn(OTHER.encode(), file.read_bytes())
+
+    def test_child_prompt_without_a_tracked_agent_does_not_open_a_wait(self):
+        self.lock()
+        self.send_hook("agentStop", 1)
+        self.send_hook("userPromptSubmitted", 2, sessionId=OTHER, agentId=OTHER, parentAgentId=SID)
+        self.assertEqual(self.collector.collect().sessions[0].status, "idle")
+
     @patch("turnradar.monitor.shells_gone", lambda _: False)
     def test_background_hooks_track_concurrent_work_across_turns_but_not_locks(self):
         self.lock()
         self.lock(OTHER)
-        hooks = configuration()["hooks"]
-
-        def send(name, offset, **data):
-            hook = hooks[name][0]
-            payload = {"sessionId": SID, "timestamp": START + offset, **data}
-            if "matcher" in hook:
-                self.assertIn(data["notification_type"], hook["matcher"].split("|"))
-            result = subprocess.run([hook["exec"], *hook["args"]], cwd=self.root,
-                                    env=dict(os.environ, COPILOT_HOME=str(self.root), TMUX_PANE=""),
-                                    input=json.dumps(payload).encode(), capture_output=True, timeout=3)
-            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+        send = self.send_hook
 
         def shell(offset, text, tool="bash", **args):
             send("postToolUse", offset, toolName=tool, toolArgs=args, toolCallId=PRIVATE,
