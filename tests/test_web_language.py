@@ -27,7 +27,8 @@ class WebLanguageTests(unittest.TestCase):
               page.setDefaultTimeout(3000);
               let online = true;
               await page.route("**/view.json", route => online
-                ? route.fulfill({json:{updated:Date.now(), rows:[], notices:[], attention:0}})
+                ? route.fulfill({json:{updated:Date.now(), notices:[], attention:0,
+                    rows:["working", "idle"].map(status => ({status, name:status, short:status}))}})
                 : route.abort());
               await page.goto(process.argv[2]);
               await page.click("h1 span");
@@ -42,13 +43,26 @@ class WebLanguageTests(unittest.TestCase):
                         Math.max(...boxes.map(b => b.top)) < Math.min(...boxes.map(b => b.bottom)),
                         document.documentElement.scrollWidth <= innerWidth];
               });
-              for (const [lang, width] of [["en", 1280], ["zh-CN", 960], ["en", 320], ["zh-CN", 320]]) {
+              const overlay = page.locator("#disconnect");
+              const filter = () => page.locator("section").evaluate(node => getComputedStyle(node).filter);
+              for (const [lang, width, layout] of [["en", 1280, "table"], ["zh-CN", 960, "tile"],
+                                                   ["en", 320, "large-tile"], ["zh-CN", 320, "table"]]) {
                 await page.setViewportSize({width, height:720});
                 await page.selectOption("#language", lang);
+                await page.click("#settings");
+                await page.selectOption("#layout", layout);
+                await page.click("#done");
                 await page.waitForSelector("#signal.live");
+                const sessions = await page.innerHTML("#list");
                 const [height] = await measure();
                 online = false;
                 await page.waitForSelector("#signal.disconnected");
+                assert.equal(await filter(), "grayscale(1)");
+                assert.equal(await page.innerHTML("#list"), sessions);
+                assert.equal(await overlay.innerText(), lang === "en" ? "Offline" : "连接中断");
+                const box = await overlay.boundingBox();
+                assert.ok(Math.abs(box.x + box.width / 2 - width / 2) < 1);
+                assert.ok(Math.abs(box.y + box.height / 2 - 360) < 1);
                 assert.deepEqual(await measure(), [height, true, true]);
                 await page.focus("#signal");
                 assert.match(await page.getAttribute("#signal", "aria-label"), /stale|过期/);
@@ -56,6 +70,8 @@ class WebLanguageTests(unittest.TestCase):
                   getComputedStyle(node, "::after").content), /stale|过期/);
                 online = true;
                 await page.waitForSelector("#signal.live");
+                assert.equal(await filter(), "none");
+                assert.ok(await overlay.isHidden());
                 assert.deepEqual(await measure(), [height, true, true]);
               }
               await page.click("h1 svg");
