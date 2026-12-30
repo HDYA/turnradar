@@ -65,6 +65,73 @@ class IntervalTests(unittest.TestCase):
                 self.assertEqual(web.call_args.args[2], seconds)
 
     @unittest.skipUnless(shutil.which("node"), "browser script test requires Node.js")
+    def test_web_interval_replaces_pending_wait_without_overlapping_requests(self):
+        script = Web.render_page("en", 5).decode().split("<script>")[1].split("</script>")[0]
+        harness = """
+          const nodes = {};
+          const document = {
+            documentElement: {},
+            getElementById: id => nodes[id] ??= {append() {}, replaceChildren() {}},
+            createElement: () => ({})
+          };
+          const timers = new Set();
+          const setTimeout = (callback, delay) => {
+            const timer = {callback, delay};
+            timers.add(timer);
+            return timer;
+          };
+          const clearTimeout = timer => timers.delete(timer);
+          let now = 0, respond;
+          const performance = {now: () => now};
+          const fetch = () => new Promise(resolve => {
+            respond = () => resolve({ok:true, json:async () => ({updated:"one", rows:[], notices:[]})});
+          });
+        """
+        drive = """
+          (async () => {
+            function capture() {
+              console.log(nodes.signal.className, ...Array.from(timers, timer => timer.delay));
+            }
+            function change(value) {
+              Object.assign(nodes.refresh, {value, valueAsNumber:Number(value), validity:{valid:true}});
+              nodes.refresh.onchange();
+            }
+            async function tick(duringRequest) {
+              const [timer] = timers;
+              timers.delete(timer);
+              now += timer.delay;
+              const request = timer.callback();
+              if (duringRequest) duringRequest();
+              respond();
+              await request;
+            }
+            respond();
+            await new Promise(setImmediate);
+            capture();
+            change("0.125");
+            // Repeated reads of the same snapshot are expected between server scans.
+            for (let i = 0; i < 24; i++) await tick();
+            capture();
+            await tick(() => {
+              const pending = [...timers];
+              change("2");
+              require("node:assert/strict").deepEqual([...timers], pending);
+            });
+            capture();
+            change("");
+            capture();
+            change("10");
+            capture();
+            nodes.reset.onclick();
+            capture();
+          })();
+        """
+        result = subprocess.run(["node", "-"], input=harness + script + drive, text=True,
+                                stdout=subprocess.PIPE, check=True, timeout=5)
+        self.assertEqual(result.stdout.splitlines(), [
+            "live 5000", "live 125", "live 2000", "live 5000", "live 10000", "live 5000"])
+
+    @unittest.skipUnless(shutil.which("node"), "browser script test requires Node.js")
     def test_browser_polls_and_detects_stalls_at_the_configured_cadence(self):
         harness = """
           const nodes = {};

@@ -12,6 +12,7 @@ from .monitor import ATTENTION
 WEB_MESSAGES = (
     "attention", "sessions", "name", "status", "duration", "pane", "ascending", "descending",
     "settings", "layout", "table", "tile", "large_tile", "per_row", "automatic", "columns", "sort_by", "reset", "done",
+    "refresh_interval", "refresh_hint",
     "enter_fullscreen", "exit_fullscreen", "fullscreen_unavailable",
     "empty", "hint", "demo_hint", "connecting", "live", "offline", "disconnected", "updated",
     "days", "hours", "minutes", "seconds", *STATUS_ORDER,

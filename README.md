@@ -153,13 +153,13 @@ with **Ctrl+B**, then **D** (default tmux bindings).
 
 Use `turnradar --interval 0.5 --json-file sessions.json --tui --web` to share
 one snapshot across all outputs about twice a second. `--interval SECONDS`
-also controls browser polling (rounded to milliseconds) and how long the page
-waits before reporting stalled updates. Hooks still record events between scans.
+also sets the default browser polling interval (rounded to milliseconds) and
+the threshold for stale snapshots. Hooks still record events between scans.
 The range is 0.01–2147483.647 seconds to prevent busy polling and browser
 timer overflow.
 
 `--interval 0.5` 表示每次刷新后等半秒再采集。启动时立即采集，默认间隔 1 秒；
-JSON、终端和网页共享同一快照。网页轮询（按毫秒取整）和断线判断也随之调整。
+JSON、终端和网页共享同一快照。网页默认轮询间隔（按毫秒取整）和快照过期判断也随之调整。
 间隔限于 0.01–2147483.647 秒，以防忙循环和浏览器计时器溢出。等待期间钩子
 照常记录事件，按 Ctrl+C 可立即结束等待。
 
@@ -220,12 +220,17 @@ to a positive integer or leave it blank for automatic layout. Narrow windows
 fit fewer tiles, and short windows use more compact cards. Use **Settings → Sort by**
 in any view, or click a column header in the table. No terminal flags are needed.
 
+Set **Settings → Refresh interval (s)** to change how often the browser checks
+for updates. Fractional seconds are supported (0.01–2147483.647). Leave it
+blank or choose **Restore defaults** to follow `--interval`. Polling faster
+does not change how often the server collects data or when a snapshot goes stale.
+
 Use **English / 简体中文** to switch languages. In all three views, **Settings**
 can hide **Time in state** and **Pane** without changing the sort or removing
 data from the browser response. **Restore defaults** returns to the table,
 automatic tile layout, both fields, `--lang` and the server's order (including `--sort`).
 
-The browser remembers your layout, tile limit, language, fields and sort order
+The browser remembers your refresh interval, layout, tile limit, language, fields and sort order
 for future visits. Already open tabs keep their view until reloaded. Preferences
 use `localStorage` and a one-year host-only cookie so changing just the SSH
 forwarding port works. Other services on that host can receive the cookie;
@@ -243,11 +248,14 @@ last only for the current page.
 **每行最多卡片数** 填正整数，留空自动排列。窗口变窄时自动减列，高度不足时压缩间距。
 所有视图均可在 **设置 → 排序** 中选择排序字段，也可直接点击表格列头，无需添加启动参数。
 
+在 **设置 → 刷新间隔（秒）** 中调整浏览器轮询频率，支持小数（0.01–2147483.647 秒）。
+留空或点击 **恢复默认** 即跟随 `--interval`。此设置不改变服务端采集频率或快照过期判断。
+
 通过网页顶部的 **English / 简体中文** 切换语言。三种视图均可在 **设置** 中显示或隐藏
 **持续时间** 和 **窗格**。隐藏列不会改变排序或减少发送到浏览器的数据。
 **恢复默认** 会切回表格，清空卡片列数限制，显示两个可选字段，并恢复 `--lang` 和服务端顺序（包括 `--sort`）。
 
-浏览器会记住视图、卡片列数上限、语言、字段选择、排序字段和方向。已打开的其他标签页刷新后才会应用。
+浏览器会记住刷新间隔、视图、卡片列数上限、语言、字段选择、排序字段和方向。已打开的其他标签页刷新后才会应用。
 偏好保存在 `localStorage` 和有效期一年的主机 Cookie 中，仅改变 SSH 映射端口
 也能沿用。同一主机上的其他服务也可能收到该 Cookie，其中只有显示选项，没有会话数据。
 禁用 Cookie 时请复用相同的地址和端口。换主机名、IP 或浏览器配置文件后偏好独立；

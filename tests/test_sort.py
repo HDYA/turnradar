@@ -153,8 +153,8 @@ class SortTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright preferences test")
     def test_restore_and_reset_preferences_across_ports(self):
         urls = []
-        for lang in ("en", "zh-CN"):
-            web = Web(lang, catalog(lang))
+        for lang, interval in (("en", 3), ("zh-CN", 5)):
+            web = Web(lang, catalog(lang), interval)
             self.addCleanup(web.close)
             web.publish(SNAP, SNAP.encode())
             urls.append(web.url)
@@ -184,14 +184,22 @@ class SortTests(unittest.TestCase):
               await first.click("#head button:first-child");
               await first.click("#head button:first-child");
               await first.click("#settings");
+              const refresh = first.getByLabel("刷新间隔（秒）");
+              assert.equal(await refresh.getAttribute("placeholder"), "3");
+              await refresh.fill("0");
+              await first.click("#done");
+              assert.ok(await refresh.isVisible());
+              await refresh.fill("0.125");
               await first.uncheck("#show-pane");
               await first.close();
               await ctx.clearCookies();
               const reopened = await visit(a);
               assert.deepEqual(await state(reopened), ["zh-CN", 3, "会话 ↓", "2134"]);
+              assert.equal(await reopened.inputValue("#refresh"), "0.125");
               await reopened.selectOption("#language", "en");
               const other = await visit(b);
               assert.deepEqual(await state(other), ["en", 3, "Session ↓", "2134"]);
+              assert.equal(await other.getByLabel("Refresh interval (s)").inputValue(), "0.125");
               await other.selectOption("#language", "zh-CN");
               await other.click("#settings");
               await other.uncheck("#show-duration");
@@ -200,7 +208,11 @@ class SortTests(unittest.TestCase):
               await again.click("#settings");
               await again.click("#reset");
               assert.deepEqual(await state(again), ["en", 4, undefined, "2413"]);
-              assert.deepEqual(await state(await visit(b)), ["zh-CN", 4, undefined, "2413"]);
+              assert.equal(await again.inputValue("#refresh"), "");
+              const reset = await visit(b);
+              assert.deepEqual(await state(reset), ["zh-CN", 4, undefined, "2413"]);
+              assert.equal(await reset.inputValue("#refresh"), "");
+              assert.equal(await reset.getAttribute("#refresh", "placeholder"), "5");
             } finally { await browser.close(); }
           })();
         """
