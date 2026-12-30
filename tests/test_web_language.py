@@ -183,9 +183,10 @@ class WebLanguageTests(unittest.TestCase):
             data.updated = "next";
             await tick();
             capture();
-            online = false;
-            await tick();
-            capture();
+            for (online of [false, true, false, false]) {
+              await tick();
+              capture();
+            }
             nodes.language.value = "en";
             nodes.language.onchange();
             capture();
@@ -193,12 +194,13 @@ class WebLanguageTests(unittest.TestCase):
         """
         result = subprocess.run(["node", "-"], input=harness + script + drive, text=True,
                                 capture_output=True, check=True, timeout=5)
-        initial, changed, refreshed, offline, restored = map(json.loads, result.stdout.splitlines())
+        initial, changed, refreshed, *transient, offline, restored = map(json.loads, result.stdout.splitlines())
         self.assertEqual(initial, ["en", "Live", catalog("en")["metadata"], "Session ↑", "Alpha",
                                    "Idle · Main turn ended", "2m", "Unknown · No events yet"])
         self.assertEqual(changed, ["zh-CN", "实时更新", catalog("zh-CN")["metadata"], "会话 ↑", "Alpha",
                                    "空闲 · 主回合已结束", "2分", "未知 · 尚未收到事件"])
         self.assertEqual(refreshed, changed)
+        self.assertEqual(transient, [changed] * 3)
         self.assertEqual(offline[1], catalog("zh-CN")["offline"])
         initial[1] = catalog("en")["offline"]
         self.assertEqual(restored, initial)

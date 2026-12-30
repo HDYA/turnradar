@@ -485,7 +485,7 @@
     el("notices").textContent = view.notices.map((message, i) => t[keys[i]] || message).join("\n");
     el("notices").hidden = !view.notices.length;
   }
-  let last, changed;
+  let last, changed, consecutiveFailures = 0;
   async function poll() {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 3500);
@@ -501,10 +501,13 @@
       // Allow three missed updates plus time for a slow scan.
       if (performance.now() - changed > 3 * intervalMs + 1500) throw Error();
       el("empty").hidden = view.rows.length !== 0 || view.notices.length !== 0;
+      consecutiveFailures = 0;
       signal("live");
     } catch {
-      el("empty").hidden = true;
-      signal("disconnected");
+      if (++consecutiveFailures >= 2) {
+        el("empty").hidden = true;
+        signal("disconnected");
+      }
     } finally {
       clearTimeout(timeout);
       setTimeout(poll, intervalMs);

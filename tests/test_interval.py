@@ -82,11 +82,11 @@ class IntervalTests(unittest.TestCase):
         drive = """
           (async () => {
             await new Promise(setImmediate);
-            console.log(next.delay, nodes.signal.className);
+            console.log(next.delay, nodes.signal.className, nodes.empty.hidden);
             async function tick() {
               now += next.delay;
               await next.callback();
-              console.log(next.delay, nodes.signal.className);
+              console.log(next.delay, nodes.signal.className, nodes.empty.hidden);
             }
             for (let i = 0; i < 64 && nodes.signal.className === "live"; i++) await tick();
             updated = "recovered";
@@ -104,8 +104,9 @@ class IntervalTests(unittest.TestCase):
                 result = subprocess.run(["node", "-"], input=harness + script + drive, text=True,
                                         capture_output=True, check=True, timeout=5)
                 *online, stalled, recovered, timestamp = result.stdout.splitlines()
-                self.assertGreaterEqual(len(online), 2)
-                self.assertEqual(online, [f"{delay} live"] * len(online))
-                self.assertEqual(stalled, f"{delay} disconnected")
-                self.assertEqual(recovered, f"{delay} live")
+                # Keep the empty view intact through the first stale poll.
+                first_stale = (3 * delay + 1500) // delay + 1
+                self.assertEqual(online, [f"{delay} live false"] * (first_stale + 1))
+                self.assertEqual(stalled, f"{delay} disconnected true")
+                self.assertEqual(recovered, f"{delay} live false")
                 self.assertIn("recovered", timestamp)

@@ -206,9 +206,11 @@ curl http://127.0.0.1:43857/
 ### Web preferences
 
 Click the **TurnRadar** title or radar icon to enter fullscreen in supported
-browsers. Click again or press **Esc** to exit. If updates stop, a red **Offline**
-badge (an **!** on small screens) replaces the live indicator. Hover over it
-or focus it for details. The last snapshot stays visible while the page retries.
+browsers. Click again or press **Esc** to exit. A single failed update leaves the
+view unchanged. After two consecutive failures, a red **Offline** badge (an **!**
+on small screens) replaces the live indicator. Hover over it or focus it for
+details. The last snapshot stays visible. A successful update restores the live
+indicator and resets the failure count.
 
 Under **Settings → View**, choose **Tile** for the original compact cards or
 **Large Tile** for a large status icon beside a larger session name, like the
@@ -233,8 +235,8 @@ or browser profile has separate preferences. With both stores blocked, changes
 last only for the current page.
 
 浏览器支持全屏时，点击 **TurnRadar** 标题或雷达图标进入全屏，再次点击或按 **Esc** 退出。
-更新中断时，实时状态原位变为红色的 **连接中断**（窄屏显示 **!**），悬停或聚焦可查看详情。
-重试期间保留最后一次成功更新的数据。
+单次更新失败不改变画面。连续两次更新失败才显示红色的 **连接中断**（窄屏显示 **!**），
+悬停或聚焦可查看详情。重试期间保留上次数据，更新成功后立即恢复实时状态并清零失败次数。
 
 在 **设置 → 视图** 中选择 **卡片**，或切换到 **大卡片**，像终端一样用大状态图标和大字号突出会话名。
 原先选择 **Fancy 卡片** 的浏览器会自动沿用普通 **卡片**。两种布局都按会话显示卡片和短 ID。
