@@ -1,7 +1,9 @@
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import re
+from string import Template
 from threading import Thread
 
 from .dashboard import MARKERS
@@ -61,6 +63,10 @@ class Web:
     def __init__(self, lang, t, interval=1.0, *, port=0, allowed_hosts=(), json_only=False):
         self.t = t
         self.page = None if json_only else self.render_page(lang, interval)
+        if not json_only:
+            self.lang = lang
+            self.interval_ms = round(interval * 1000)
+            self.lite = Template(Path(__file__).with_name("lite.html").read_text(encoding="utf-8"))
         self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
         self.server.allowed_hosts = frozenset(allowed_hosts)
         self.url = f"http://127.0.0.1:{self.server.server_port}/"
@@ -79,6 +85,18 @@ class Web:
         return template.replace("@LANG@", lang).replace(
             "@MESSAGES@", json.dumps(messages, ensure_ascii=False)).encode()
 
+    def render_lite(self, view):
+        items = view["rows"]
+        body = []
+        for row in items:
+            cells = (row["name"] + "\n" + row["short"], row["label"], row["duration"], row["pane"])
+            body.append("<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in cells) + "</tr>")
+        return self.lite.substitute(
+            self.t, lang=self.lang, interval=self.interval_ms, timestamp=escape(view["updated"]),
+            count=len(items), pending=view["attention"], notices=escape("\n".join(view["notices"])),
+            empty_text="" if items or view["notices"] else self.t["empty"], rows="".join(body),
+        ).encode()
+
     def publish(self, snapshot, encoded, notices=()):
         status = ("application/json", encoded)
         pages = {"/sessions.json": status}
@@ -89,6 +107,7 @@ class Web:
                     "notice_keys": notices, "notices": [self.t.get(key, key) for key in notices],
                     "attention": sum(s.status in ATTENTION for s in snapshot.sessions)}
             pages["/"] = ("text/html", self.page)
+            pages["/lite"] = ("text/html", self.render_lite(view))
             pages["/view.json"] = ("application/json", json.dumps(view, ensure_ascii=False).encode())
         self.server.pages = pages
         if not self.thread.is_alive():

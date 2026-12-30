@@ -11,6 +11,103 @@ from turnradar.web import Web
 
 
 class WebLanguageTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright Lite test")
+    def test_lite_fallback_on_broken_dashboard_but_not_network_failure(self):
+        web = Web("en", catalog("en"), interval=0.1)
+        self.addCleanup(web.close)
+        snapshot = Snapshot("initial", (Session("11111111-0000-4000-8000-000000000000", "Build", "working", None),))
+        web.publish(snapshot, snapshot.encode())
+        script = """
+          const {chromium} = require("playwright");
+          const assert = require("node:assert/strict");
+          (async () => {
+            const browser = await chromium.launch();
+            const url = process.argv[2];
+            try {
+              for (const mode of ["disabled", "syntax", "startup", "render"]) {
+                const page = await browser.newPage({javaScriptEnabled:mode !== "disabled"});
+                page.setDefaultTimeout(3000);
+                if (mode === "syntax") {
+                  await page.route(url, async route => {
+                    const response = await route.fetch();
+                    const body = (await response.text()).replace("const languages =", "const =");
+                    await route.fulfill({response, body});
+                  });
+                }
+                if (mode === "startup") await page.addInitScript(() => { Intl.RelativeTimeFormat = undefined; });
+                if (mode === "render") {
+                  await page.addInitScript(() => { Element.prototype.replaceChildren = undefined; });
+                  await page.route("**/view.json", route => route.abort(), {times:1});
+                }
+                await page.goto(url, {waitUntil:"commit"});
+                await page.waitForURL(url + "lite");
+                assert.match(await page.locator("tbody").innerText(), /Build/);
+                await page.close();
+              }
+              const page = await browser.newPage();
+              page.setDefaultTimeout(3000);
+              let online = false;
+              await page.route("**/view.json", route => online ? route.continue() : route.abort());
+              await page.goto(url);
+              await page.waitForSelector("#signal.disconnected");
+              online = true;
+              await page.waitForSelector("#signal.live");
+              assert.equal(page.url(), url);
+              assert.match(await page.locator("#list").innerText(), /Build/);
+            } finally { await browser.close(); }
+          })();
+        """
+        subprocess.run(["node", "-", web.url], input=script, text=True, check=True, timeout=20)
+
+    @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright Lite test")
+    def test_lite_updates_changed_cells_and_keeps_last_snapshot_when_offline(self):
+        web = Web("zh-CN", catalog("zh-CN"))
+        self.addCleanup(web.close)
+        snapshot = Snapshot("initial", ())
+        web.publish(snapshot, snapshot.encode())
+        script = """
+          const {chromium} = require("playwright");
+          const assert = require("node:assert/strict");
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage();
+              page.setDefaultTimeout(3000);
+              await page.clock.install();
+              const row = {name:"<b>Build</b>", short:"12345678", label:"工作中", duration:"5秒", pane:"—"};
+              const view = {updated:"one", attention:0, rows:[row], notices:[]};
+              let online = true;
+              await page.route("**/view.json", route => online ? route.fulfill({json:view}) : route.abort());
+              await page.goto(process.argv[2] + "lite");
+              await page.getByText("没有在线会话").waitFor();
+              await page.clock.fastForward(5000);
+              await page.getByText("<b>Build</b>", {exact:false}).waitFor();
+              const name = await page.locator("td").first().elementHandle();
+              view.updated = "two";
+              row.duration = "10秒";
+              await page.clock.fastForward(5000);
+              await page.getByText("10秒").waitFor();
+              assert.ok(await name.evaluate(node => node.isConnected));
+              online = false;
+              for (let i = 0; i < 2; i++) {
+                const failed = page.waitForEvent("requestfailed");
+                await page.clock.fastForward(5000);
+                await failed;
+              }
+              await page.getByText(/更新中断/).waitFor();
+              assert.ok(await name.evaluate(node => node.isConnected));
+              online = true;
+              view.updated = "three";
+              view.rows = [];
+              await page.clock.fastForward(5000);
+              await page.getByText("没有在线会话").waitFor();
+              assert.equal(await page.locator("td").count(), 0);
+              assert.ok(await page.getByText(/更新中断/).isHidden());
+            } finally { await browser.close(); }
+          })();
+        """
+        subprocess.run(["node", "-", web.url], input=script, text=True, check=True, timeout=20)
+
     @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright update time test")
     def test_header_update_age_and_timestamp_follow_the_last_snapshot(self):
         web = Web("en", catalog("en"), interval=5)
