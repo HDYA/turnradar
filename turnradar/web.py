@@ -15,6 +15,7 @@ WEB_MESSAGES = (
     "refresh_interval", "refresh_hint",
     "enter_fullscreen", "exit_fullscreen", "fullscreen_unavailable",
     "empty", "hint", "demo_hint", "connecting", "live", "offline", "disconnected", "updated",
+    "just_now", "show_timestamp", "show_age",
     "days", "hours", "minutes", "seconds", *STATUS_ORDER,
     "no_events", "no_activity", "events_unavailable", "turn_stopped", "background_ended", "shells_gone",
     "demo_notice", "metadata", "scan_error", "home_scan_error", "duplicate_session",

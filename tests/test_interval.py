@@ -75,6 +75,7 @@ class IntervalTests(unittest.TestCase):
             createElement: () => ({})
           };
           const timers = new Set();
+          const setInterval = () => {};
           const setTimeout = (callback, delay) => {
             const timer = {callback, delay};
             timers.add(timer);
@@ -142,6 +143,7 @@ class IntervalTests(unittest.TestCase):
           };
           let now = 0, next, updated = "first";
           const performance = {now: () => now};
+          const setInterval = () => {};
           const fetch = async () => ({ok: true, json: async () => ({updated, rows: [], notices: []})});
           const setTimeout = (callback, delay) => { next = {callback, delay}; };
           const clearTimeout = () => {};

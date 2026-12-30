@@ -212,6 +212,10 @@ on small screens) replaces the live indicator. Hover over it or focus it for
 details. The last snapshot stays visible. A successful update restores the live
 indicator and resets the failure count.
 
+The gray time to the left of the connection status shows how long ago the
+last snapshot was collected, even when offline. Click it to see the full UTC
+timestamp including milliseconds. Click again to return to relative time.
+
 Under **Settings → View**, choose **Tile** for the original compact cards or
 **Large Tile** for a large status icon beside a larger session name, like the
 terminal dashboard. Saved **Fancy tiles** preferences open in **Tile**.
@@ -242,6 +246,9 @@ last only for the current page.
 浏览器支持全屏时，点击 **TurnRadar** 标题或雷达图标进入全屏，再次点击或按 **Esc** 退出。
 单次更新失败不改变画面。连续两次更新失败才显示红色的 **连接中断**（窄屏显示 **!**），
 悬停或聚焦可查看详情。重试期间保留上次数据，更新成功后立即恢复实时状态并清零失败次数。
+
+连接状态左侧的灰色文字显示距上次快照更新过去了多久，断线后仍会计时。
+点击可查看精确到毫秒的完整 UTC 时间戳，再次点击切回相对时间。
 
 在 **设置 → 视图** 中选择 **卡片**，或切换到 **大卡片**，像终端一样用大状态图标和大字号突出会话名。
 原先选择 **Fancy 卡片** 的浏览器会自动沿用普通 **卡片**。两种布局都按会话显示卡片和短 ID。

@@ -11,6 +11,41 @@ from turnradar.web import Web
 
 
 class WebLanguageTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright update time test")
+    def test_header_update_age_and_timestamp_follow_the_last_snapshot(self):
+        web = Web("en", catalog("en"), interval=5)
+        self.addCleanup(web.close)
+        snapshot = Snapshot("2026-12-30T14:00:00.123Z", ())
+        web.publish(snapshot, snapshot.encode())
+        script = """
+          const {chromium} = require("playwright");
+          const assert = require("node:assert/strict");
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage();
+              page.setDefaultTimeout(3000);
+              await page.clock.install({time:new Date("2026-12-30T14:00:00Z")});
+              await page.clock.pauseAt(new Date("2026-12-30T14:00:58.500Z"));
+              await page.goto(process.argv[2]);
+              const updated = page.locator("header button#updated");
+              await updated.waitFor();
+              assert.match(await updated.innerText(), /58s ago/);
+              await page.clock.runFor(2000);
+              assert.match(await updated.innerText(), /1m ago/);
+              await page.selectOption("#language", "zh-CN");
+              assert.match(await updated.innerText(), /1分钟前/);
+              await updated.click();
+              assert.ok((await updated.textContent()).includes("2026-12-30T14:00:00.123Z"));
+              await page.clock.runFor(1000);
+              assert.ok((await updated.textContent()).includes("2026-12-30T14:00:00.123Z"));
+              await updated.press("Enter");
+              assert.match(await updated.innerText(), /1分钟前/);
+            } finally { await browser.close(); }
+          })();
+        """
+        subprocess.run(["node", "-", web.url], input=script, text=True, check=True, timeout=20)
+
     @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright header test")
     def test_fullscreen_and_disconnect_keep_the_header_usable(self):
         web = Web("en", catalog("en"), interval=0.1)
@@ -37,10 +72,11 @@ class WebLanguageTests(unittest.TestCase):
               await page.click("h1 svg");
               await page.waitForFunction(() => !document.fullscreenElement);
               const measure = () => page.evaluate(() => {
-                const boxes = ["h1", "#signal", "#settings"].map(s =>
+                const boxes = ["h1", "#updated", "#signal", "#settings"].map(s =>
                   document.querySelector(s).getBoundingClientRect());
                 return [document.querySelector("header").offsetHeight,
                         Math.max(...boxes.map(b => b.top)) < Math.min(...boxes.map(b => b.bottom)),
+                        boxes[1].right <= boxes[2].left,
                         document.documentElement.scrollWidth <= innerWidth];
               });
               const overlay = page.locator("#disconnect");
@@ -63,7 +99,10 @@ class WebLanguageTests(unittest.TestCase):
                 const box = await overlay.boundingBox();
                 assert.ok(Math.abs(box.x + box.width / 2 - width / 2) < 1);
                 assert.ok(Math.abs(box.y + box.height / 2 - 360) < 1);
-                assert.deepEqual(await measure(), [height, true, true]);
+                assert.deepEqual(await measure(), [height, true, true, true]);
+                await page.click("#updated");
+                assert.deepEqual((await measure()).slice(1), [true, true, true]);
+                await page.click("#updated");
                 await page.focus("#signal");
                 assert.match(await page.getAttribute("#signal", "aria-label"), /stale|过期/);
                 assert.match(await page.locator("#signal").evaluate(node =>
@@ -72,7 +111,7 @@ class WebLanguageTests(unittest.TestCase):
                 await page.waitForSelector("#signal.live");
                 assert.equal(await filter(), "none");
                 assert.ok(await overlay.isHidden());
-                assert.deepEqual(await measure(), [height, true, true]);
+                assert.deepEqual(await measure(), [height, true, true, true]);
               }
               await page.click("h1 svg");
               await page.getByRole("button", {name:/退出全屏/}).waitFor();
@@ -158,6 +197,7 @@ class WebLanguageTests(unittest.TestCase):
                             createElement: element};
           const data = """ + view + """;
           let tick, online = true;
+          const setInterval = () => {};
           const fetch = async () => ({ok:online, json:async () => data});
           const setTimeout = fn => {tick = fn;};
           const clearTimeout = () => {};
