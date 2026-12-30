@@ -212,14 +212,14 @@ start or render its first snapshot. Network failures alone do not switch views.
 Lite serves a black-on-white HTML table in the server's language and sort
 order. Use **Refresh** for a new snapshot even without JavaScript. With
 `XMLHttpRequest` and JSON support, Lite updates changed cells in place every
-`--interval` seconds (at least 5 seconds between requests).
+30 seconds by default. If `--interval` is longer, Lite uses that interval instead.
 
 使用 `--web` 时，老浏览器或墨水屏可直接收藏 `/lite`。禁用 JavaScript、主页脚本
 无法启动或首次渲染失败时，主页会自动跳到简版。单纯的网络故障不会触发跳转。
 
 简版由服务端生成白底黑字的表格，沿用 `--lang` 和服务端排序。无需脚本即可阅读，
-点击 **刷新** 获取新快照。浏览器支持 `XMLHttpRequest` 和 JSON 时，简版会按
-`--interval` 自动更新有变化的单元格，两次请求至少间隔 5 秒。
+点击 **刷新** 获取新快照。浏览器支持 `XMLHttpRequest` 和 JSON 时，简版默认每
+30 秒自动更新有变化的单元格。若 `--interval` 超过 30 秒，则跟随服务端间隔。
 
 ### Web preferences
 
