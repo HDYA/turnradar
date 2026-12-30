@@ -32,18 +32,20 @@
     max-width:min(24rem, 90%); padding:8px 12px; border-radius:8px; background:#731d2a;
     font:.9rem/1.5 system-ui,sans-serif; white-space:normal; text-align:left;
   }
-  select, #settings, dialog button, #limit {
+  select, #settings, dialog button, input[type=number] {
     background:#1b2534; color:inherit; border:1px solid var(--edge); border-radius:8px;
     padding:8px 12px; min-height:40px; font:inherit; font-size:.9rem; cursor:pointer;
   }
-  :is(select, #settings, dialog button, #limit):is(:hover, :focus-visible) { border-color:var(--mint); }
+  :is(select, #settings, dialog button, input[type=number]):is(:hover, :focus-visible) { border-color:var(--mint); }
   dialog { width:min(20rem,90vw); box-sizing:border-box; border:1px solid var(--edge);
            border-radius:16px; padding:22px; color:inherit; background:#171f2c; }
   dialog::backdrop { background:#080c14b3; }
   dialog h2 { font-size:1.1rem; margin:0 0 12px; }
   dialog label:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-height:44px; cursor:pointer; }
-  dialog select, #limit { margin-left:auto; max-width:100%; }
-  #limit { width:6rem; box-sizing:border-box; cursor:text; }
+  dialog select, input[type=number] { margin-left:auto; max-width:100%; }
+  input[type=number] { width:6rem; box-sizing:border-box; cursor:text; }
+  #refresh { width:8rem; }
+  #refresh_hint { color:var(--muted); font-size:.86rem; margin:2px 0 0; }
   dialog fieldset { margin:16px 0 0; padding:0; min-width:0; border:0; }
   dialog legend { padding:0; color:var(--muted); font-size:.9rem; }
   dialog [type=checkbox] { margin:0; width:18px; height:18px; accent-color:var(--mint); }
@@ -209,6 +211,11 @@
     <label id="limitRow" hidden><span id="per_row"></span>
       <input id="limit" type="number" min="1" step="1" inputmode="numeric">
     </label>
+    <label><span id="refresh_interval"></span>
+      <input id="refresh" type="number" min="0.01" max="2147483.647" step="any" inputmode="decimal"
+             aria-describedby="refresh_hint">
+    </label>
+    <p id="refresh_hint"></p>
     <fieldset>
       <legend id="sort_by"></legend>
       <div id="sortOptions"></div>
@@ -238,11 +245,14 @@
   const languages = @MESSAGES@;
   const statusOrder = @STATUS_ORDER@;
   const markers = @MARKERS@;
-  const intervalMs = @INTERVAL_MS@;
+  const serverIntervalMs = @INTERVAL_MS@;
   const el = id => document.getElementById(id);
   const language = el("language");
   const fullscreen = el("fullscreen");
   const layout = el("layout"), limit = el("limit");
+  const refresh = el("refresh");
+  refresh.placeholder = serverIntervalMs / 1000;
+  let pollIntervalMs = serverIntervalMs, pollTimer;
   let tileLimit = 0;
   let t;
   function text(tag, value, cls = "") {
@@ -278,6 +288,9 @@
         const mode = saved.layout === "fancy" ? "tile" : saved.layout;
         if (["table", "tile", "large-tile"].includes(mode)) prefs.layout = mode;
         if (Number.isSafeInteger(saved.limit) && saved.limit >= 0) prefs.limit = saved.limit;
+        if (Number.isFinite(saved.refresh) && saved.refresh >= refresh.min && saved.refresh <= refresh.max) {
+          prefs.refresh = saved.refresh;
+        }
         for (const key of optional) if (typeof saved[key] === "boolean") prefs[key] = saved[key];
         if (headers.has(saved.sort) && typeof saved.descending === "boolean") {
           prefs.sort = saved.sort;
@@ -372,6 +385,20 @@
     savePreferences({limit:tileLimit});
   };
   limit.onchange = () => { limit.value = tileLimit || ""; };
+  function setRefresh(seconds) {
+    refresh.value = seconds ?? "";
+    const delay = seconds == null ? serverIntervalMs : Math.round(seconds * 1000);
+    if (delay === pollIntervalMs) return;
+    pollIntervalMs = delay;
+    // An in-flight request will schedule its own next poll with the new delay.
+    if (pollTimer !== undefined) schedulePoll();
+  }
+  refresh.onchange = () => {
+    if (!refresh.validity.valid) return;
+    const seconds = refresh.value === "" ? undefined : refresh.valueAsNumber;
+    setRefresh(seconds);
+    savePreferences({refresh:seconds});
+  };
   for (const key of optional) {
     const input = el("show-" + key);
     input.onchange = () => {
@@ -386,6 +413,7 @@
     tileLimit = prefs.limit ?? 0;
     limit.value = tileLimit || "";
     setLayout(prefs.layout ?? "table");
+    setRefresh(prefs.refresh);
     for (const key of optional) {
       const visible = prefs[key] ?? true;
       el("show-" + key).checked = visible;
@@ -403,7 +431,8 @@
     updateHeaders();
     if (document.fullscreenEnabled) updateFullscreen();
     for (const key of ["attention", "sessions", "layout", "settings", ...optional]) el(key + "Label").textContent = t[key];
-    for (const key of ["table", "tile", "large_tile", "per_row", "sort_by", "columns", "reset", "done"]) {
+    for (const key of ["table", "tile", "large_tile", "per_row", "refresh_interval", "refresh_hint",
+                       "sort_by", "columns", "reset", "done"]) {
       el(key).textContent = t[key];
     }
     el("settingsTitle").textContent = t.settings;
@@ -485,8 +514,13 @@
     el("notices").textContent = view.notices.map((message, i) => t[keys[i]] || message).join("\n");
     el("notices").hidden = !view.notices.length;
   }
+  function schedulePoll() {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(poll, pollIntervalMs);
+  }
   let last, changed, consecutiveFailures = 0;
   async function poll() {
+    pollTimer = undefined;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 3500);
     try {
@@ -498,8 +532,8 @@
         last = view.updated;
         changed = performance.now();
       }
-      // Allow three missed updates plus time for a slow scan.
-      if (performance.now() - changed > 3 * intervalMs + 1500) throw Error();
+      // Faster browser polling does not speed up server scans.
+      if (performance.now() - changed > 3 * serverIntervalMs + 1500) throw Error();
       el("empty").hidden = view.rows.length !== 0 || view.notices.length !== 0;
       consecutiveFailures = 0;
       signal("live");
@@ -510,7 +544,7 @@
       }
     } finally {
       clearTimeout(timeout);
-      setTimeout(poll, intervalMs);
+      schedulePoll();
     }
   }
   const initial = readPreferences();
