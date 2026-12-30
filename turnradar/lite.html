@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="$lang">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TurnRadar Lite</title>
+<style>
+  body { margin:1em; background:white; color:black; font:18px/1.4 sans-serif; word-wrap:break-word; }
+  h1 { font-size:1.3em; margin:0 0 .4em; }
+  a { float:right; color:black; padding:.3em; }
+  table { width:100%; border-collapse:collapse; table-layout:fixed; margin-top:.6em; }
+  th, td { text-align:left; vertical-align:top; padding:.4em; border-bottom:1px solid;
+           box-sizing:border-box; white-space:pre-line; }
+  th:first-child { width:36%; }
+  th + th { width:28%; }
+  th + th + th { width:18%; }
+  #notices { white-space:pre-line; }
+  #offline { display:none; background:black; color:white; }
+</style>
+<body>
+<a href="/lite">$refresh</a>
+<h1>TurnRadar Lite</h1>
+<div>$attention: <b id="pending">$pending</b> · $sessions: <b id="total">$count</b></div>
+<div>$updated <span id="timestamp">$timestamp</span></div>
+<div id="offline">$disconnected</div>
+<div id="notices">$notices</div>
+<table>
+  <thead><tr><th>$name</th><th>$status</th><th>$duration</th><th>$pane</th></tr></thead>
+  <tbody id="rows">$rows</tbody>
+</table>
+<p id="empty">$empty_text</p>
+<script>
+(function () {
+  if (!window.XMLHttpRequest || !window.JSON || !JSON.parse) return;
+  var interval = $interval;
+  var delay = Math.max(5000, interval);
+  var changed = new Date().getTime();
+  var failures = 0;
+  function byId(id) { return document.getElementById(id); }
+  function write(node, value) {
+    if (node.textContent !== String(value)) node.textContent = value;
+  }
+  function update(view) {
+    var body = byId("rows"), i, j, item, row, cells;
+    for (i = 0; i < view.rows.length; i++) {
+      item = view.rows[i];
+      row = body.rows[i] || body.insertRow(-1);
+      cells = [item.name + "\n" + item.short, item.label, item.duration, item.pane];
+      for (j = 0; j < cells.length; j++) write(row.cells[j] || row.insertCell(-1), cells[j]);
+    }
+    while (body.rows.length > view.rows.length) body.deleteRow(-1);
+    write(byId("total"), view.rows.length);
+    write(byId("pending"), view.attention);
+    write(byId("notices"), view.notices.join("\n"));
+    write(byId("empty"), view.rows.length || view.notices.length ? "" : "$empty");
+    write(byId("timestamp"), view.updated);
+  }
+  function poll() {
+    var xhr = new XMLHttpRequest();
+    var timer = setTimeout(function () {
+      finish(false);
+      xhr.abort();
+    }, 3500);
+    function finish(ok) {
+      clearTimeout(timer);
+      xhr.onreadystatechange = null;
+      failures = ok ? 0 : failures + 1;
+      byId("offline").style.display = failures >= 2 ? "block" : "none";
+      byId("empty").style.display = failures >= 2 ? "none" : "block";
+      setTimeout(poll, delay);
+    }
+    try {
+      xhr.open("GET", "/view.json", true);
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState !== 4) return;
+        try {
+          if (xhr.status !== 200) return finish(false);
+          var view = JSON.parse(xhr.responseText);
+          var now = new Date().getTime();
+          if (view.updated !== byId("timestamp").textContent) {
+            update(view);
+            changed = now;
+          }
+          finish(now - changed <= 3 * interval + 1500);
+        } catch (error) { finish(false); }
+      };
+      xhr.send(null);
+    } catch (error) { finish(false); }
+  }
+  setTimeout(poll, delay);
+}());
+</script>
+</body>
+</html>

@@ -1,4 +1,5 @@
 from contextlib import redirect_stderr, redirect_stdout
+from html import escape
 from http.client import HTTPConnection
 import io
 import json
@@ -175,6 +176,14 @@ class OutputTests(unittest.TestCase):
                 self.assertEqual((row["id"], row["name"], row["status"]),
                                  (SNAP.sessions[0].id, NAME, "waiting_permission"))
                 self.assertEqual((row["duration"], row["label"]), (elapsed, label))
+                with urlopen(web.url + "lite", timeout=2) as response:
+                    self.assertEqual(response.headers.get_content_type(), "text/html")
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    lite = response.read().decode().split("<script>")[0]
+                for value in (escape(NAME), row["short"], label, elapsed, SNAP.updated_at, t["refresh"]):
+                    self.assertIn(value, lite)
+                self.assertNotIn(NAME, lite)
+                self.assertNotIn(CWD, lite)
                 self.assertIn(label, render(SNAP, t))
                 self.assertIn(elapsed, render(SNAP, t))
                 with self.assertRaises(HTTPError):
@@ -187,6 +196,11 @@ class OutputTests(unittest.TestCase):
                     self.assertEqual(view["notices"], [t["metadata"]])
                 with urlopen(web.url + "sessions.json", timeout=2) as response:
                     self.assertEqual(response.read(), empty.encode())
+                with urlopen(web.url + "lite", timeout=2) as response:
+                    lite = response.read().decode().split("<script>")[0]
+                    self.assertIn(t["metadata"], lite)
+                    self.assertNotIn(escape(NAME), lite)
+                    self.assertNotIn(t["empty"], lite)
 
     def test_serve_json_refreshes_the_raw_snapshot_without_a_dashboard(self):
         empty = Snapshot("2026-12-01T10:04:33.000Z", ())
@@ -208,6 +222,7 @@ class OutputTests(unittest.TestCase):
                         self.assertEqual(response.headers["Cache-Control"], "no-store")
                         self.assertEqual(response.read(), dest.read_bytes())
                 for req, status in ((Request(url + "view.json"), 404),
+                                    (Request(url + "lite"), 404),
                                     (Request(url, headers={"Host": "192.168.1.23:43858"}), 403)):
                     with self.assertRaises(HTTPError) as error:
                         urlopen(req, timeout=2)
@@ -247,7 +262,7 @@ class OutputTests(unittest.TestCase):
                         response = conn.getresponse()
                         return response.status, response.read()
 
-                    for path in ("/", "/view.json", "/sessions.json"):
+                    for path in ("/", "/lite", "/view.json", "/sessions.json"):
                         local = get(path, "localhost:9999")
                         self.assertEqual(local[0], 200)
                         for host in (forwarded, default_http, f"{default_http}:80"):

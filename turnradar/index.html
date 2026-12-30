@@ -3,10 +3,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TurnRadar</title>
+<noscript><meta http-equiv="refresh" content="0;url=/lite"></noscript>
 <style>
   :root { color-scheme:dark; font:16px/1.5 system-ui,sans-serif; background:#10151e;
           color:#eff4ff; --muted:#a8b6ca; --edge:#2a3444; --mint:#6de4bd; --accent:#b9c6da; }
   body { max-width:1080px; margin:0 auto; padding:clamp(8px,1.5vh,16px) 5vw; }
+  #lite { color:inherit; }
   header, .summary, .controls { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
   header { position:relative; gap:8px 12px; margin-bottom:10px; }
   h1 { font-size:1.2rem; letter-spacing:-.04em; margin:0; }
@@ -186,6 +188,7 @@
   }
 </style>
 <body id="app">
+<a id="lite" href="/lite">TurnRadar Lite</a>
 <header>
   <h1><button id="fullscreen" type="button" disabled>
     <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -573,14 +576,15 @@
     pollTimer = undefined;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 3500);
+    let view;
     try {
       const response = await fetch("/view.json", {cache:"no-store", signal:controller.signal});
       if (!response.ok) throw Error();
-      const view = await response.json();
+      view = await response.json();
       if (view.updated !== last) {
         render(view);
-        last = view.updated;
         changed = performance.now();
+        last = view.updated;
       }
       // Faster browser polling does not speed up server scans.
       if (performance.now() - changed > 3 * serverIntervalMs + 1500) throw Error();
@@ -588,6 +592,8 @@
       consecutiveFailures = 0;
       signal("live");
     } catch {
+      // A failed first render is different from an unreachable server.
+      if (view && last === undefined) return location.replace("/lite");
       if (++consecutiveFailures >= 2) {
         el("empty").hidden = true;
         signal("disconnected");
@@ -600,7 +606,17 @@
   const initial = readPreferences();
   cachePreferences(initial);
   applyPreferences(initial);
-  poll();
+  if (typeof fetch === "function" && typeof AbortController === "function") {
+    poll();
+    el("lite").hidden = true;
+  }
+</script>
+<script>
+  // Keep this separate: old engines may reject the entire dashboard script.
+  if (!document.getElementById("lite").hidden ||
+      !document.getElementById("preferences").showModal) {
+    location.replace("/lite");
+  }
 </script>
 </body>
 </html>
