@@ -73,25 +73,31 @@ class WebLanguageTests(unittest.TestCase):
             try {
               const page = await browser.newPage();
               page.setDefaultTimeout(3000);
-              await page.clock.install();
-              const row = {name:"<b>Build</b>", short:"12345678", label:"工作中", duration:"5秒", pane:"—"};
+              await page.clock.install({time:new Date("2026-12-30T14:00:00Z")});
+              await page.clock.pauseAt(new Date("2026-12-30T14:00:01Z"));
+              const row = {name:"<b>Build</b>", short:"12345678", label:"工作中", duration:"30秒", pane:"—"};
               const view = {updated:"one", attention:0, rows:[row], notices:[]};
-              let online = true;
-              await page.route("**/view.json", route => online ? route.fulfill({json:view}) : route.abort());
+              let online = true, requests = 0;
+              await page.route("**/view.json", route => {
+                requests++;
+                return online ? route.fulfill({json:view}) : route.abort();
+              });
               await page.goto(process.argv[2] + "lite");
               await page.getByText("没有在线会话").waitFor();
-              await page.clock.fastForward(5000);
+              await page.clock.fastForward(29999);
+              assert.equal(requests, 0);
+              await page.clock.fastForward(1);
               await page.getByText("<b>Build</b>", {exact:false}).waitFor();
               const name = await page.locator("td").first().elementHandle();
               view.updated = "two";
-              row.duration = "10秒";
-              await page.clock.fastForward(5000);
-              await page.getByText("10秒").waitFor();
+              row.duration = "1分";
+              await page.clock.fastForward(30000);
+              await page.getByText("1分").waitFor();
               assert.ok(await name.evaluate(node => node.isConnected));
               online = false;
               for (let i = 0; i < 2; i++) {
                 const failed = page.waitForEvent("requestfailed");
-                await page.clock.fastForward(5000);
+                await page.clock.fastForward(30000);
                 await failed;
               }
               await page.getByText(/更新中断/).waitFor();
@@ -99,7 +105,7 @@ class WebLanguageTests(unittest.TestCase):
               online = true;
               view.updated = "three";
               view.rows = [];
-              await page.clock.fastForward(5000);
+              await page.clock.fastForward(30000);
               await page.getByText("没有在线会话").waitFor();
               assert.equal(await page.locator("td").count(), 0);
               assert.ok(await page.getByText(/更新中断/).isHidden());

@@ -32,7 +32,7 @@
 (function () {
   if (!window.XMLHttpRequest || !window.JSON || !JSON.parse) return;
   var interval = $interval;
-  var delay = Math.max(5000, interval);
+  var delay = Math.max(30000, interval);
   var changed = new Date().getTime();
   var failures = 0;
   function byId(id) { return document.getElementById(id); }
