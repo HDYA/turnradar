@@ -86,6 +86,7 @@ class SortTests(unittest.TestCase):
           const data = """ + view + """;
           const fetch = async () => ({ok:true, json:async () => data});
           let tick;
+          const setInterval = () => {};
           const setTimeout = fn => {tick = fn;};
           const clearTimeout = () => {};
         """

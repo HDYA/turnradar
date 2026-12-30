@@ -145,6 +145,9 @@ EN = {
     "offline": "Offline",
     "disconnected": "Updates lost · retrying now. Last known data may be stale.",
     "updated": "Updated",
+    "just_now": "Updated just now",
+    "show_timestamp": "Show full timestamp",
+    "show_age": "Show time since last update",
     "attention": "Need attention",
     "sessions": "Live sessions",
     "seconds": "s", "minutes": "m", "hours": "h", "days": "d",
@@ -227,6 +230,7 @@ ZH = {
     "offline": "连接中断",
     "disconnected": "更新中断，正在重试。上次数据可能已过期。",
     "updated": "更新于", "attention": "需要关注", "sessions": "在线会话",
+    "just_now": "刚刚更新", "show_timestamp": "显示完整时间戳", "show_age": "显示距上次更新的时间",
     "seconds": "秒", "minutes": "分", "hours": "小时", "days": "天",
 }
 
