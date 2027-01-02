@@ -45,7 +45,7 @@ def sorted_snapshot(snapshot, mode):
 
 EN = {
     "usage": ("Usage: turnradar [--demo] [--json-file PATH] [--tui [--tui-style MODE] [--tui-grid-columns N] "
-              "[--tui-columns LIST] [--tui-color on|off]] [--sort MODE | --tui-sort MODE] "
+              "[--tui-columns LIST] [--tui-color on|off] [--tui-background counts|details]] [--sort MODE | --tui-sort MODE] "
               "[(--web | --serve-json) [--web-port PORT] [--web-allow-host HOST]...] "
               "[--interval SECONDS] [--lang en|zh-CN]\n"
               "       turnradar [--copilot-home PATH]... [--discover-homes] (--list-homes | OUTPUTS)"),
@@ -63,6 +63,9 @@ EN = {
     "demo_hint": "Sample states stay fixed while elapsed times advance.",
     "tui_help": "Refresh in place. Press q in an interactive terminal or Ctrl+C to quit.",
     "style_help": "With --tui, choose plain (default), dashboard (summary) or fancy (session cards).",
+    "background_help": "Show background counts (default) or details. Press b to toggle in the TUI.",
+    "job_details": "Show background task details",
+    "shell": "Shell", "agent": "Agent",
     "grid_help": ("With --tui --tui-style fancy, fit up to N cards per row "
                   "and enlarge them when space allows (N >= 1)."),
     "columns_help": "With --tui, list columns once each, in display order: " + ",".join(TUI_COLUMNS),
@@ -105,7 +108,7 @@ EN = {
     "background_ended": "Background work ended",
     "shells_gone": "Inferred: no shell running",
     "exit": "Ctrl+C to quit",
-    "key_exit": "q quit · m mode · c color",
+    "key_exit": "q quit · m mode · c color · b jobs",
     "name": "Session",
     "id": "Short ID",
     "status": "Status",
@@ -155,7 +158,7 @@ EN = {
 }
 ZH = {
     "usage": ("用法：turnradar [--demo] [--json-file PATH] [--tui [--tui-style MODE] [--tui-grid-columns N] "
-              "[--tui-columns LIST] [--tui-color on|off]] [--sort MODE | --tui-sort MODE] "
+              "[--tui-columns LIST] [--tui-color on|off] [--tui-background counts|details]] [--sort MODE | --tui-sort MODE] "
               "[(--web | --serve-json) [--web-port PORT] [--web-allow-host HOST]...] "
               "[--interval SECONDS] [--lang en|zh-CN]\n"
               "      turnradar [--copilot-home PATH]... [--discover-homes] (--list-homes | 输出选项)"),
@@ -173,6 +176,9 @@ ZH = {
     "demo_hint": "演示会话的状态固定，持续时间随刷新增加。",
     "tui_help": "在终端原地刷新。交互式终端按 q 或 Ctrl+C 退出。",
     "style_help": "配合 --tui，选择普通表格 plain（默认）、汇总仪表盘 dashboard 或会话卡片 fancy。",
+    "background_help": "显示后台任务数量（默认 counts）或详情（details），终端按 b 切换。",
+    "job_details": "显示后台任务详情",
+    "shell": "进程", "agent": "代理",
     "grid_help": "配合 --tui --tui-style fancy，每行最多 N 张卡片，空间充足时自动放大（N 为正整数）。",
     "columns_help": "配合 --tui，按显示顺序选择列，不可重复：" + ",".join(TUI_COLUMNS),
     "color_help": "配合 --tui，仅在交互式终端为会话状态着色（plain 默认 off，dashboard 和 fancy 默认 on）。",
@@ -214,7 +220,7 @@ ZH = {
     "background_ended": "后台任务已结束",
     "shells_gone": "推断：未发现运行中的 Shell",
     "exit": "按 Ctrl+C 退出",
-    "key_exit": "q 退出 · m 模式 · c 颜色",
+    "key_exit": "q 退出 · m 模式 · c 颜色 · b 后台",
     "name": "会话", "id": "短 ID", "status": "状态", "duration": "持续时间",
     "time": "时长", "cwd": "工作目录", "dir": "目录", "pane": "窗格",
     "settings": "设置", "layout": "视图", "table": "表格", "tile": "卡片", "large_tile": "大卡片",
@@ -245,6 +251,7 @@ def help_text(t):
                ("--copilot-home PATH", "home_help"), ("--discover-homes", "discover_help"),
                ("--list-homes", "list_help"),
                ("--tui-style MODE", "style_help"),
+               ("--tui-background MODE", "background_help"),
                ("--tui-grid-columns N", "grid_help"),
                ("--tui-columns LIST", "columns_help"), ("--tui-color on|off", "color_help"),
                ("--sort MODE", "sort_help"), ("--tui-sort MODE", "tui_sort_help"),
@@ -280,6 +287,21 @@ def duration_parts(start, end):
             return seconds // size, unit
 
 
+def job_counts(jobs, t, compact=False):
+    if not jobs:
+        return ""
+    shells = sum(job.kind == "shell" for job in jobs)
+    if compact:
+        return f"S{shells} A{len(jobs) - shells}"
+    return f"{t['shell']} {shells} · {t['agent']} {len(jobs) - shells}"
+
+
+def job_lines(session, updated, t):
+    for job in session.jobs:
+        value, unit = duration_parts(job.since, updated)
+        yield f"{t[job.kind]} #{job.short} · {value}{t[unit]}"
+
+
 def rows(snapshot, t):
     ids = short_ids(snapshot.sessions)
     for s in snapshot.sessions:
@@ -292,6 +314,9 @@ def rows(snapshot, t):
             "id": s.id, "short": ids[s.id], "name": s.name or "#" + ids[s.id],
             "status": s.status, "label": label,
             "status_since": s.status_since,
+            "counts": job_counts(s.jobs, t),
+            "jobs": [{"kind": job.kind, "short": job.short, "elapsed": duration_parts(job.since, snapshot.updated_at)}
+                     for job in s.jobs],
             "evidence": s.evidence, "elapsed": elapsed,
             "duration": f"{elapsed[0]}{t[elapsed[1]]}" if elapsed else "—",
             "pane": f"{pane.session}:{pane.window} {pane.pane}" if pane else "—",
@@ -383,6 +408,12 @@ def table_widths(table, columns, t, *, automatic):
         sizes["status"] = min(limit, compact_waits(limit))
     if "name" in sizes:
         sizes["name"] = min(name_width, 4)
+    if "counts" in sizes and overflow() > 0:
+        for row in table[1:]:
+            row["counts"] = row["compact"]
+        sizes["counts"] = max(width(row["counts"]) for row in table)
+        if overflow() > 0:
+            del sizes["counts"]
     for key in ("duration", "name", "status"):
         if len(sizes) > 1 and overflow() > 0:
             sizes.pop(key, None)
@@ -414,15 +445,18 @@ def url_lines(url, columns):
 def table_lines(snapshot, t, columns, show_cwd, fields, color):
     headings = {key: t["pane" if key == "tmux" else key] for key in fields or TUI_COLUMNS
                 if key != "cwd" or show_cwd}
+    if not t.get("show_jobs") and any(s.jobs for s in snapshot.sessions):
+        headings["counts"] = ""
     table = [headings]
     for session, row in zip(snapshot.sessions, rows(snapshot, t)):
         table.append({"id": row["short"], "state": row["status"], "status": row["label"],
                       "duration": row["duration"],
+                      "counts": row["counts"], "compact": job_counts(session.jobs, t, compact=True),
                       "name": plain(row["name"]), "tmux": plain(row["pane"]),
                       "pane_id": plain(session.tmux.pane) if session.tmux else "",
                       "cwd": plain(session.cwd or "—") if show_cwd else ""})
     widths = table_widths(table, columns, t, automatic=fields is None)
-    for row in table:
+    for index, row in enumerate(table):
         cells = []
         color_key = "status" if "status" in widths else next(
             (key for key in widths if row[key].strip()), None)
@@ -434,7 +468,13 @@ def table_lines(snapshot, t, columns, show_cwd, fields, color):
             if color and cell and row is not headings and key == color_key:
                 cell = paint(cell, row["state"])
             cells.append(cell + " " * padding)
-        yield "  ".join(cells).rstrip()
+        line = "  ".join(cells).rstrip()
+        if index and t.get("show_jobs"):
+            details = ["  " + job for job in job_lines(snapshot.sessions[index - 1], snapshot.updated_at, t)]
+            if columns is not None:
+                details = [clip(job, columns) for job in details]
+            line = "\n".join([line, *details])
+        yield line
 
 
 def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, color=False):

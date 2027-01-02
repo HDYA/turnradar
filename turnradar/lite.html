@@ -44,7 +44,8 @@
     for (i = 0; i < view.rows.length; i++) {
       item = view.rows[i];
       row = body.rows[i] || body.insertRow(-1);
-      cells = [item.name + "\n" + item.short, item.label, item.duration, item.pane];
+      cells = [item.name + "\n" + item.short, item.label + (item.counts ? "\n" + item.counts : ""),
+               item.duration, item.pane];
       for (j = 0; j < cells.length; j++) write(row.cells[j] || row.insertCell(-1), cells[j]);
     }
     while (body.rows.length > view.rows.length) body.deleteRow(-1);

@@ -55,7 +55,8 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, c
     size = columns or 80
     address = list(url_lines(url, columns)) if url else []
     room = None if height is None else height - len(address)
-    spare = None if room is None else room - max(1, len(snapshot.sessions))
+    extra = sum(len(s.jobs) for s in snapshot.sessions) if t.get("show_jobs") else 0
+    spare = None if room is None else room - max(1, len(snapshot.sessions)) - extra
     lines = list(header(snapshot, t, size, color, spare)) if room is None or room > 1 else []
     lines.extend(address)
     if not snapshot.sessions:

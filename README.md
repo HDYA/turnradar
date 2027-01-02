@@ -163,7 +163,7 @@ turnradar --json-file sessions.json --tui --web --lang zh-CN
 Only the requested outputs start. TurnRadar scans immediately, then waits
 one second between updates by default. Press **q** (no Enter) in any
 interactive TUI, or **Ctrl+C**, to stop TurnRadar and its outputs, not Copilot.
-Redirected input or output disables the quit key.
+Redirected input or output disables interactive keys.
 
 In an interactive TUI, press `m` to cycle plain → dashboard → fancy and `c`
 to toggle color. Both redraw the current snapshot immediately without changing
@@ -171,6 +171,35 @@ the refresh interval or other outputs. Press `q` or Ctrl+C to quit.
 
 交互终端按 `m` 循环切换表格、仪表盘和卡片，按 `c` 开关颜色，按 `q` 或 Ctrl+C 退出。
 切换立即重绘当前快照，不影响采集周期或其他输出。
+
+### Background work / 后台任务
+
+Each session shows separate counts for attached background shells and direct
+subagents (`S` and `A` in compact views). Both zero hides the counts; web tiles
+reserve their space. Press `b` in the TUI or start with `--tui-background details`
+to see each job's type, short hashed reference and elapsed time. In the web
+dashboard, enable **Settings → Show background task details**. The browser
+remembers this independently of the TUI. Lite shows counts only.
+
+每个会话分别显示后台进程和直接子代理数（紧凑布局中为 `S` 和 `A`），均为零时
+隐藏，网页卡片保留位置。终端按 `b` 切换数量和详情，或启动时指定
+`--tui-background details`。网页在**设置 → 显示后台任务详情**中单独切换，
+浏览器会记住选择。简版网页仅显示数量。
+
+```sh
+./start.sh both --demo --tui-style fancy --tui-background details
+```
+
+These are outstanding hook events, not a system process list. Missing hooks
+or completion events can make counts incomplete or stale. Detached shells are
+excluded. Details use the first eight characters of the hashed reference, not
+raw IDs or command text. `/view.json` carries this data for the dashboard;
+the v1 JSON export and `/sessions.json` are unchanged.
+
+数量来自已启动但未收到结束事件的任务，不是系统进程总数，不包含分离运行的
+Shell。缺少 hook 或结束事件时可能漏计或保留旧任务。详情只显示类型、哈希引用
+前八位和已运行时间，不显示原始 ID 或命令。仅网页视图 `/view.json` 增加这些字段，
+v1 JSON 文件和 `/sessions.json` 不变。
 
 To keep a tmux pane open after quitting, start a shell with `tmux new -s turnradar`,
 then run `turnradar --tui` inside it. Running the monitor as the pane's only

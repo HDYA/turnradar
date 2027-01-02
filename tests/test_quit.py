@@ -31,13 +31,15 @@ class QuitTests(unittest.TestCase):
             launch = ("import fcntl, runpy, termios; fcntl.ioctl(0, termios.TIOCSCTTY, 0); "
                       "runpy.run_module('turnradar', run_name='__main__')")
             cmd = [sys.executable, "-B", "-c", launch, "--demo", "--tui", "--interval", "3600",
-                   "--json-file", dest, "--tui-style", "fancy", "--tui-grid-columns", "2"]
+                   "--json-file", dest, "--tui-style", "fancy", "--tui-grid-columns", "2",
+                   "--tui-background", "details"]
             with subprocess.Popen(cmd, stdin=slave, stdout=slave, start_new_session=True,
                                   env=dict(os.environ, COLUMNS="120", LINES="40")) as proc:
                 try:
-                    until("◈ TurnRadar".encode())
+                    until(b"Agent #ace00002")
                     before = os.stat(dest)
-                    for key, marker in [(b"m", b"Short ID"), (b"c", b"\033[3"),
+                    for key, marker in [(b"m", b"Short ID"), (b"b", "Shell 1 · Agent 1".encode()),
+                                        (b"b", b"Shell #ba5e0001"), (b"c", b"\033[33m"),
                                         (b"m", "╭─ TurnRadar".encode()), (b"m", "◈ TurnRadar".encode())]:
                         os.write(master, key)
                         until(marker)

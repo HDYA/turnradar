@@ -64,6 +64,7 @@ def parse(argv):
     parser.add_argument("--web-allow-host", action="append", type=web_host, default=[])
     parser.add_argument("--tui", action="store_true")
     parser.add_argument("--tui-style", choices=TUI_STYLES)
+    parser.add_argument("--tui-background", choices=("counts", "details"))
     parser.add_argument("--tui-grid-columns", type=int)
     parser.add_argument("--tui-columns")
     parser.add_argument("--tui-color", choices=("on", "off"))
@@ -89,7 +90,7 @@ def parse(argv):
             args.tui = True
     if args.sort and (not (args.tui or args.web) or args.hook_config):
         raise ValueError
-    if not args.tui and (args.tui_style or args.tui_color or args.tui_sort):
+    if not args.tui and (args.tui_style or args.tui_color or args.tui_sort or args.tui_background):
         raise ValueError
     if args.tui_grid_columns is not None and (args.tui_style != "fancy" or args.tui_grid_columns < 1):
         raise ValueError
@@ -186,6 +187,7 @@ def run(args, t, stop, key_fd=None):
             style = args.tui_style or "plain"
             styles = tuple(TUI_STYLES)
             color = args.tui_color
+            show_jobs = args.tui_background == "details"
             tui_text = t | {"exit": t["key_exit"]} if key_fd is not None else t
 
             def colored():
@@ -203,18 +205,21 @@ def run(args, t, stop, key_fd=None):
                         messages = [clip(message, columns) for message in messages]
                         if style != "plain":
                             options["height"] = height - len(messages)
-                    frame = TUI_STYLES[style](view, labels, web.url if web else None, columns, **options)
+                    frame = TUI_STYLES[style](view, labels | {"show_jobs": show_jobs},
+                                              web.url if web else None, columns, **options)
                     if terminal.show("\n".join([*messages, frame]), layout_size=(columns, height)):
                         break
 
             def on_keys(keys):
-                nonlocal style, color
+                nonlocal style, color, show_jobs
                 for key in keys:
                     if key == ord("m"):
                         style = styles[(styles.index(style) + 1) % len(styles)]
                     elif key == ord("c"):
                         color = "off" if colored() else "on"
-                if b"m" in keys or b"c" in keys:
+                    elif key == ord("b"):
+                        show_jobs = not show_jobs
+                if any(key in b"mcb" for key in keys):
                     redraw()
         first = True
         while not stop.is_set():

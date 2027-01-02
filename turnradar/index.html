@@ -129,6 +129,9 @@
   .tile > .evidence { margin:0 0 16px; }
   .tile-meta { margin-top:auto; padding-top:10px; border-top:1px solid var(--edge); }
   .tile-meta small { margin:0; }
+  .jobs { display:block; font-size:.84rem; color:var(--mint); white-space:pre-line;
+          overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+  .tile-meta .jobs { flex-basis:100%; min-height:1.5em; }
   .tile h2, .tile-meta > * { unicode-bidi:plaintext; }
   #list { container-type:inline-size; }
   @media (min-width:661px) and (min-height:601px) {
@@ -248,6 +251,7 @@
       <legend id="columns"></legend>
       <label><input id="show-duration" type="checkbox"><span id="durationLabel"></span></label>
       <label><input id="show-pane" type="checkbox"><span id="paneLabel"></span></label>
+      <label><input id="jobDetails" type="checkbox"><span id="job_details"></span></label>
     </fieldset>
     <div class="controls">
       <button id="reset" type="button"></button>
@@ -318,6 +322,7 @@
           prefs.refresh = saved.refresh;
         }
         for (const key of optional) if (typeof saved[key] === "boolean") prefs[key] = saved[key];
+        if (typeof saved.jobDetails === "boolean") prefs.jobDetails = saved.jobDetails;
         if (headers.has(saved.sort) && typeof saved.descending === "boolean") {
           prefs.sort = saved.sort;
           prefs.descending = saved.descending;
@@ -433,7 +438,13 @@
       savePreferences({[key]:input.checked});
     };
   }
+  const jobDetails = el("jobDetails");
+  jobDetails.onchange = () => {
+    if (current) render(current);
+    savePreferences({jobDetails:jobDetails.checked});
+  };
   function applyPreferences(prefs) {
+    jobDetails.checked = prefs.jobDetails ?? false;
     sortKey = prefs.sort;
     descending = prefs.descending;
     tileLimit = prefs.limit ?? 0;
@@ -459,7 +470,7 @@
     if (document.fullscreenEnabled) updateFullscreen();
     for (const key of ["attention", "sessions", "layout", "settings", ...optional]) el(key + "Label").textContent = t[key];
     for (const key of ["table", "tile", "large_tile", "per_row", "refresh_interval", "refresh_hint",
-                       "sort_by", "columns", "reset", "done"]) {
+                       "sort_by", "columns", "job_details", "reset", "done"]) {
       el(key).textContent = t[key];
     }
     el("settingsTitle").textContent = t.settings;
@@ -510,11 +521,21 @@
     node.tabIndex = state === "disconnected" ? 0 : -1;
     node.textContent = state === "disconnected" ? t.offline : t[state];
   }
+  function background(jobs) {
+    if (!jobs?.length) return "";
+    if (jobDetails.checked) {
+      return jobs.map(({kind, short, elapsed}) =>
+        `${t[kind]} #${short} · ${elapsed[0]}${t[elapsed[1]]}`).join("\n");
+    }
+    const shells = jobs.filter(job => job.kind === "shell").length;
+    return `${t.shell} ${shells} · ${t.agent} ${jobs.length - shells}`;
+  }
   function sessionItem(row) {
     const id = text("small", row.short);
     id.title = row.id;
     const duration = row.elapsed ? row.elapsed[0] + t[row.elapsed[1]] : "—";
     const showTime = el("show-duration").checked, showPane = el("show-pane").checked;
+    const jobs = background(row.jobs);
     if (layout.value !== "table") {
       const large = layout.value === "large-tile";
       const item = text("article", "", "tile " + row.status);
@@ -539,12 +560,14 @@
       const meta = text("div", "", "tile-meta");
       meta.append(id);
       if (showPane) meta.append(text("span", row.pane, "pane"));
+      meta.append(text("span", jobs, "jobs"));
       item.append(meta);
       return item;
     }
     const item = text("div", "", "row");
     const name = text("div", row.name);
     name.append(id);
+    if (jobs) name.append(text("span", jobs, "jobs"));
     const badge = text("span", t[row.status], "badge " + row.status);
     if (row.evidence) badge.append(text("span", " · " + t[row.evidence], "evidence"));
     item.append(name, badge);
