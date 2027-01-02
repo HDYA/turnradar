@@ -14,6 +14,40 @@ from turnradar.keyboard import quit_key
 
 
 class QuitTests(unittest.TestCase):
+    def test_live_keys_redraw_without_waiting_or_exporting_again(self):
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+
+        def until(marker):
+            output = b""
+            deadline = time.monotonic() + 3
+            while marker not in output:
+                self.assertTrue(select.select([master], [], [], max(0, deadline - time.monotonic()))[0])
+                output += os.read(master, 8192)
+
+        with tempfile.TemporaryDirectory() as root:
+            dest = os.path.join(root, "snapshot.json")
+            launch = ("import fcntl, runpy, termios; fcntl.ioctl(0, termios.TIOCSCTTY, 0); "
+                      "runpy.run_module('turnradar', run_name='__main__')")
+            cmd = [sys.executable, "-B", "-c", launch, "--demo", "--tui", "--interval", "3600",
+                   "--json-file", dest, "--tui-style", "fancy", "--tui-grid-columns", "2"]
+            with subprocess.Popen(cmd, stdin=slave, stdout=slave, start_new_session=True,
+                                  env=dict(os.environ, COLUMNS="120", LINES="40")) as proc:
+                try:
+                    until("◈ TurnRadar".encode())
+                    before = os.stat(dest)
+                    for key, marker in [(b"m", b"Short ID"), (b"c", b"\033[3"),
+                                        (b"m", "╭─ TurnRadar".encode()), (b"m", "◈ TurnRadar".encode())]:
+                        os.write(master, key)
+                        until(marker)
+                    self.assertTrue(os.path.samestat(before, os.stat(dest)))
+                    os.write(master, b"q")
+                    self.assertEqual(proc.wait(timeout=2), 0)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+
     def test_q_exits_without_enter_and_restores_terminal(self):
         for style, lang in (("plain", "en"), ("dashboard", "zh-CN"), ("fancy", "en")):
             with self.subTest(style=style), tempfile.TemporaryDirectory() as root:

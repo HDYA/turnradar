@@ -165,6 +165,13 @@ one second between updates by default. Press **q** (no Enter) in any
 interactive TUI, or **Ctrl+C**, to stop TurnRadar and its outputs, not Copilot.
 Redirected input or output disables the quit key.
 
+In an interactive TUI, press `m` to cycle plain → dashboard → fancy and `c`
+to toggle color. Both redraw the current snapshot immediately without changing
+the refresh interval or other outputs. Press `q` or Ctrl+C to quit.
+
+交互终端按 `m` 循环切换表格、仪表盘和卡片，按 `c` 开关颜色，按 `q` 或 Ctrl+C 退出。
+切换立即重绘当前快照，不影响采集周期或其他输出。
+
 To keep a tmux pane open after quitting, start a shell with `tmux new -s turnradar`,
 then run `turnradar --tui` inside it. Running the monitor as the pane's only
 command closes the pane when it exits. To leave the monitor running, detach
