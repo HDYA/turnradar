@@ -184,13 +184,38 @@ def run(args, t, stop, key_fd=None):
             phase = "tui_error"
             terminal = Terminal()
             style = args.tui_style or "plain"
-            render_tui = TUI_STYLES[style]
-            dashboard = style != "plain"
+            styles = tuple(TUI_STYLES)
+            color = args.tui_color
             tui_text = t | {"exit": t["key_exit"]} if key_fd is not None else t
-            color = terminal.tty and (args.tui_color == "on" if args.tui_color else dashboard)
-            options = dict(show_cwd=terminal.tty, fields=args.tui_columns, color=color)
-            if terminal.tty and args.tui_grid_columns is not None:
-                options["grid_columns"] = args.tui_grid_columns
+
+            def colored():
+                return color == "on" if color else style != "plain"
+
+            def redraw():
+                options = dict(show_cwd=terminal.tty, fields=args.tui_columns,
+                               color=terminal.tty and colored())
+                if terminal.tty and style == "fancy":
+                    options["grid_columns"] = args.tui_grid_columns
+                for _ in range(2):
+                    columns, height = terminal.columns, terminal.height
+                    messages = [t[key] for key in notice_keys] if terminal.tty or args.demo else []
+                    if terminal.tty:
+                        messages = [clip(message, columns) for message in messages]
+                        if style != "plain":
+                            options["height"] = height - len(messages)
+                    frame = TUI_STYLES[style](view, labels, web.url if web else None, columns, **options)
+                    if terminal.show("\n".join([*messages, frame]), layout_size=(columns, height)):
+                        break
+
+            def on_keys(keys):
+                nonlocal style, color
+                for key in keys:
+                    if key == ord("m"):
+                        style = styles[(styles.index(style) + 1) % len(styles)]
+                    elif key == ord("c"):
+                        color = "off" if colored() else "on"
+                if b"m" in keys or b"c" in keys:
+                    redraw()
         first = True
         while not stop.is_set():
             phase = "scan_error"
@@ -218,25 +243,14 @@ def run(args, t, stop, key_fd=None):
                     print(f"{label}: {web.url}", flush=True)
             if terminal:
                 phase = "tui_error"
-                messages = [t[key] for key in notice_keys]
                 if args.tui_sort:
                     view = sorted_snapshot(snapshot, args.tui_sort)
                 labels = tui_text
                 if terminal.tty and roots and (not args.tui_columns or "cwd" in args.tui_columns):
                     labels = tui_text | {"scan_paths": " · ".join(plain(str(root)) for root in roots)}
-                # Retry layout once if the viewport changed while rendering.
-                for _ in range(2):
-                    columns, height = terminal.columns, terminal.height
-                    tui_messages = messages if args.demo else []
-                    if terminal.tty:
-                        tui_messages = [clip(message, columns) for message in messages]
-                    if dashboard and terminal.tty:
-                        options["height"] = height - len(tui_messages)
-                    frame = render_tui(view, labels, web.url if web else None, columns, **options)
-                    if terminal.show("\n".join([*tui_messages, frame]), layout_size=(columns, height)):
-                        break
+                redraw()
             first = False
-            wait_for_refresh(stop, args.interval, key_fd)
+            wait_for_refresh(stop, args.interval, key_fd, on_keys if terminal else None)
     except (OSError, UnicodeError, RuntimeError) as error:
         failure = (phase, error if isinstance(error, OSError) else None)
     finally:

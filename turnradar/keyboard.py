@@ -45,7 +45,7 @@ def quit_key(enabled):
             pass  # The terminal may have disconnected.
 
 
-def wait_for_refresh(stop, interval, fd):
+def wait_for_refresh(stop, interval, fd, on_keys=None):
     if fd is None:
         stop.wait(interval)
         return
@@ -59,3 +59,5 @@ def wait_for_refresh(stop, interval, fd):
             keys = os.read(fd, 1024)
             if not keys or b"q" in keys:
                 stop.set()
+            elif on_keys:
+                on_keys(keys)
