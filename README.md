@@ -24,6 +24,25 @@ Alternatively, from the checkout use `python3 -m turnradar` instead of `turnrada
 in any command below, without installing anything. **Without hooks, verified
 sessions appear as `unknown`**, not idle. Enable hooks to see activity.
 
+### Checkout launcher / 一键启动
+
+`./start.sh` runs the checkout with Python 3.10+ on Linux or macOS. It defaults
+to the TUI, Simplified Chinese and a 10-second interval. Explicit output options
+select only those outputs. Relative file paths use your current directory.
+
+`./start.sh` 无需安装，默认启动中文终端界面，每 10 秒刷新。可用 `--lang en`
+和 `--interval` 覆盖默认值。指定输出时不会额外启动终端界面。相对路径以当前目录为准。
+
+```sh
+./start.sh
+./start.sh tui --tui-style dashboard
+./start.sh both --tui-style fancy --tui-grid-columns 2
+./start.sh web --demo
+./start.sh --serve-json
+./start.sh --json-file sessions.json
+./start.sh --help
+```
+
 ### Present without showing live sessions
 
 ```sh
