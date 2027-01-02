@@ -1,7 +1,7 @@
 from collections import Counter
 
 from .dashboard import MARKERS
-from .display import STATE_COLORS, clip, paint, plain, rows, scan_label, url_lines, width
+from .display import STATE_COLORS, clip, job_counts, job_lines, paint, plain, rows, scan_label, url_lines, width
 from .lettering import lettering
 from .monitor import ATTENTION
 
@@ -74,8 +74,10 @@ def card(session, row, t, size, top, detail, color, depth, combine_pane, zoom):
         values["cwd"] = plain(session.cwd or "—")
     if depth <= 3 and session.evidence:
         values["status"] = state_label(row, t, size - (2 if depth == 1 else 4))
+    compact = job_counts(session.jobs, t, compact=True)
     if depth == 1:
-        text = " " + summary(values, top + detail, size - 2) if size > 1 else ""
+        prefix = compact + " " if compact and size >= len(compact) + 4 else ""
+        text = " " + prefix + summary(values, top + detail, size - 2 - len(prefix)) if size > 1 else ""
         return [badge(marker, state, color) + text]
 
     def edge(text):
@@ -91,7 +93,8 @@ def card(session, row, t, size, top, detail, color, depth, combine_pane, zoom):
     lines = [edge("╭─") + badge(tab, state, color) + edge(bar) + elapsed + edge("─╮")]
 
     if depth in (2, 3) and detail:
-        text = summary(values, detail, inner)
+        prefix = compact + " " if depth == 2 and compact and inner >= len(compact) + 2 else ""
+        text = prefix + summary(values, detail, inner - len(prefix))
         if depth == 2:
             lines.append(edge("╰ ") + text + edge(" ╯"))
             return lines
@@ -121,7 +124,11 @@ def card(session, row, t, size, top, detail, color, depth, combine_pane, zoom):
         title = clip(values.get(primary, ""), min(inner, 256), suffix=suffix)
         lines[at:at] = [edge("│ ") + line + edge(" │")
                         for line in banner(title, state, inner, zoom, color, suffix=suffix)]
-    lines.append(edge("╰" + "─" * (size - 2) + "╯"))
+    counts = row["counts"]
+    if width(counts) > inner:
+        counts = compact
+    label = " " + clip(counts, inner) + " " if counts else ""
+    lines.append(edge("╰" + label + "─" * (size - 2 - width(label)) + "╯"))
     return lines
 
 
@@ -180,7 +187,9 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, c
     if grid_columns and columns is not None and span >= 44:
         zoom = min(6, max(3, span // 18))
     if room is not None:
-        budget = room // groups
+        extra = sum(max(len(s.jobs) for s in sessions[i:i + across])
+                    for i in range(0, count, across)) if t.get("show_jobs") else 0
+        budget = max(0, room - extra) // groups
         zoom = min(zoom, budget - depth) if budget >= depth + 2 else 0
         depth = min(depth, budget)
     depth += zoom
@@ -194,10 +203,20 @@ def render(snapshot, t, url=None, columns=None, *, show_cwd=True, fields=None, c
         if room is not None and (room < depth or (room == depth and start + across < count)):
             lines.append(clip(t["more"].format(count - start), size))
             break
+        group = sessions[start:start + across]
         blocks = [card(session, next(items), t, span, top, detail, color, depth, fields is None, zoom)
-                  for session in sessions[start:start + across]]
+                  for session in group]
+        extra = max(len(s.jobs) for s in group) if t.get("show_jobs") else 0
+        if extra:
+            if room is not None:
+                extra = min(extra, max(0, room - depth - (start + across < count)))
+            for block, session in zip(blocks, group):
+                jobs = list(job_lines(session, snapshot.updated_at, t))
+                for i in range(extra):
+                    text = clip(jobs[i], span) if i < len(jobs) else ""
+                    block.append(text + " " * (span - width(text)))
         for band in zip(*blocks, strict=True):
             lines.append("  ".join(band))
         if room is not None:
-            room -= depth
+            room -= depth + extra
     return "\n".join(lines)

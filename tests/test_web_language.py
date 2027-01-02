@@ -6,11 +6,52 @@ import unittest
 from urllib.request import urlopen
 
 from turnradar.display import catalog
+from turnradar.demo import Demo
 from turnradar.monitor import Session, Snapshot
 from turnradar.web import Web
 
 
 class WebLanguageTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright job test")
+    def test_background_details_toggle_and_tile_spacing(self):
+        web = Web("zh-CN", catalog("zh-CN"))
+        self.addCleanup(web.close)
+        snap = Demo().collect()
+        web.publish(snap, snap.encode())
+        script = """
+          const {chromium} = require("playwright");
+          const assert = require("node:assert/strict");
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage();
+              page.setDefaultTimeout(3000);
+              await page.goto(process.argv[2]);
+              assert.equal(await page.textContent(".jobs"), "进程 1 · 代理 1");
+              await page.click("#settings");
+              for (const layout of ["tile", "large-tile"]) {
+                await page.selectOption("#layout", layout);
+                const sizes = await page.locator(".jobs").evaluateAll(nodes =>
+                  nodes.map(n => n.getBoundingClientRect().height));
+                assert.equal(sizes.length, 7);
+                assert.equal(new Set(sizes).size, 1);
+                assert.equal(await page.locator(".jobs:empty").count(), 6);
+              }
+              await page.check("#jobDetails");
+              await page.click("#done");
+              await page.reload();
+              const jobs = page.locator(".waiting_background .jobs");
+              assert.match(await jobs.textContent(), /进程 #ba5e0001 · 2分\\n代理 #ace00002 · 1分/);
+              await page.selectOption("#language", "en");
+              assert.match(await jobs.textContent(), /Agent #ace00002/);
+              await page.click("#settings");
+              await page.click("#reset");
+              assert.equal(await page.textContent(".jobs"), "进程 1 · 代理 1");
+            } finally { await browser.close(); }
+          })();
+        """
+        subprocess.run(["node", "-", web.url], input=script, text=True, check=True, timeout=20)
+
     @unittest.skipUnless(os.environ.get("TURNRADAR_BROWSER_TESTS") == "1", "optional Playwright Lite test")
     def test_lite_fallback_on_broken_dashboard_but_not_network_failure(self):
         web = Web("en", catalog("en"), interval=0.1)

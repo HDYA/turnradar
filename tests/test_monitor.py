@@ -398,6 +398,39 @@ class Fixture(unittest.TestCase):
             self.assertIsNone(location("%17"))
             self.assertNotIn("tmux", self.collector.collect().data()["sessions"][0])
 
+    def test_jobs_follow_live_events_not_foreground_status_or_export(self):
+        self.lock()
+        shell = background(SID, START + 1, "shell_start", "shell", PRIVATE)
+        agent = background(SID, START + 2, "agent_start", "agent", OTHER)
+        record(self.root, event("userPromptSubmitted"), shell)
+        record(self.root, agent, agent._replace(at=START + 3))
+        snap = self.collector.collect()
+        session, = snap.sessions
+        self.assertEqual(session.status, "working")
+        self.assertEqual([(j.kind, j.since) for j in session.jobs],
+                         [("shell", iso(START + 1)), ("agent", iso(START + 2))])
+        self.assertNotIn("jobs", snap.data()["sessions"][0])
+        for height in (1, 3):
+            compact = fancy.render(snap, catalog("en"), columns=40, height=height)
+            self.assertIn("S1 A1", compact)
+        for renderer in (render, dashboard.render, fancy.render):
+            t = catalog("zh-CN")
+            counts = renderer(snap, t, columns=120)
+            self.assertIn("进程 1 · 代理 1", counts)
+            self.assertNotIn(shell.ref[:8], counts)
+            detail = renderer(snap, t | {"show_jobs": True}, columns=120)
+            self.assertIn("进程 #" + shell.ref[:8], detail)
+            self.assertIn("代理 #" + agent.ref[:8], detail)
+            self.assertNotIn(PRIVATE, detail)
+            self.assertNotIn(OTHER, detail)
+        record(self.root, event("agentStop", 4), shell._replace(at=START + 5, kind="background_end"))
+        waiting, = self.collector.collect().sessions
+        self.assertEqual(waiting.status, "waiting_background")
+        self.assertEqual(waiting.jobs, session.jobs[1:])
+        record(self.root, agent._replace(at=START + 6, kind="background_end"))
+        idle, = self.collector.collect().sessions
+        self.assertEqual((idle.status, idle.jobs), ("idle", ()))
+
     def test_lost_legacy_shell_end_does_not_hold_an_idle_session_forever(self):
         self.lock()
         self.lock(OTHER)
@@ -415,6 +448,7 @@ class Fixture(unittest.TestCase):
             gone.return_value = True
             rows = {s.id: s for s in self.collector.collect().sessions}
             self.assertEqual((rows[SID].status, rows[SID].status_since), ("idle", None))
+            self.assertFalse(rows[SID].jobs)
             self.assertIn("空闲 · 推断：未发现运行中的 Shell", fancy.render(
                 self.collector.collect(), catalog("zh-CN"), columns=160))
             self.assertEqual(rows[OTHER].status, "waiting_background")

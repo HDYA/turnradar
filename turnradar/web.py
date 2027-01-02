@@ -14,7 +14,7 @@ from .monitor import ATTENTION
 WEB_MESSAGES = (
     "attention", "sessions", "name", "status", "duration", "pane", "ascending", "descending",
     "settings", "layout", "table", "tile", "large_tile", "per_row", "automatic", "columns", "sort_by", "reset", "done",
-    "refresh_interval", "refresh_hint",
+    "refresh_interval", "refresh_hint", "job_details", "shell", "agent",
     "enter_fullscreen", "exit_fullscreen", "fullscreen_unavailable",
     "empty", "hint", "demo_hint", "connecting", "live", "offline", "disconnected", "updated",
     "just_now", "show_timestamp", "show_age",
@@ -89,7 +89,8 @@ class Web:
         items = view["rows"]
         body = []
         for row in items:
-            cells = (row["name"] + "\n" + row["short"], row["label"], row["duration"], row["pane"])
+            label = row["label"] + ("\n" + row["counts"] if row["counts"] else "")
+            cells = (row["name"] + "\n" + row["short"], label, row["duration"], row["pane"])
             body.append("<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in cells) + "</tr>")
         return self.lite.substitute(
             self.t, lang=self.lang, interval=self.interval_ms, timestamp=escape(view["updated"]),

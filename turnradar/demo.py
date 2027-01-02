@@ -3,7 +3,7 @@
 from time import time_ns
 
 from .discovery import Location
-from .monitor import Session, Snapshot, iso
+from .monitor import Job, Session, Snapshot, iso
 
 
 SAMPLES = (
@@ -24,7 +24,10 @@ class Demo:
             Session(f"{short}-0000-4000-8000-000000000000", name, status,
                     iso(start - seconds * 1000) if seconds is not None else None,
                     Location("demo", name.split()[0].lower(), f"%{i}"),
-                    "/demo/" + name.lower().replace(" ", "-"))
+                    "/demo/" + name.lower().replace(" ", "-"),
+                    jobs=(Job("shell", "ba5e0001", iso(start - 125000)),
+                          Job("agent", "ace00002", iso(start - 110000)))
+                    if status == "waiting_background" else ())
             for i, (short, name, status, seconds) in enumerate(SAMPLES, 1)
         )
 

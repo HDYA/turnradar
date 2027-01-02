@@ -19,6 +19,13 @@ def iso(ms):
 
 
 @dataclass(frozen=True)
+class Job:
+    kind: str
+    short: str
+    since: str
+
+
+@dataclass(frozen=True)
 class Session:
     id: str
     name: str | None
@@ -27,6 +34,7 @@ class Session:
     tmux: Location | None = None
     cwd: str | None = field(default=None, repr=False)
     evidence: str | None = None
+    jobs: tuple[Job, ...] = ()
 
     def data(self):
         row = {"id": self.id, "name": self.name, "status": self.status,
@@ -102,9 +110,13 @@ def valid_event(event):
 
 
 def reduce_events(events, lock_since=None, *, live=None):
+    return replay(events, lock_since, live=live)[:4]
+
+
+def replay(events, lock_since=None, *, live=None):
     status, since, pane = "unknown", None, ""
     if events is None:
-        return status, since, pane, "events_unavailable"
+        return status, since, pane, "events_unavailable", ()
     blocked = False
     waits = {}
     background = {}
@@ -134,8 +146,9 @@ def reduce_events(events, lock_since=None, *, live=None):
             continue
         if kind in STARTS or kind == "background_end":
             if kind in STARTS:
-                background[event.ref] = kind == "shell_start" or (
+                shell = kind == "shell_start" or (
                     kind == "background_start" and legacy[event.at] == progress[event.at] == 1)
+                background.setdefault(event.ref, ("shell" if shell else "agent", event.at))
             else:
                 background.pop(event.ref, None)
             if status not in ("idle", "waiting_background"):
@@ -175,10 +188,11 @@ def reduce_events(events, lock_since=None, *, live=None):
                 evidence = "turn_stopped" if kind == "stop" else "background_ended"
             elif status == "unknown":
                 evidence = "no_activity"
-    if status == "waiting_background" and live and all(background.values()) and shells_gone(live):
+    jobs = tuple(Job(kind, ref[:8], iso(at)) for ref, (kind, at) in background.items())
+    if status == "waiting_background" and live and all(job.kind == "shell" for job in jobs) and shells_gone(live):
         # Absence proves neither success nor the time of completion.
-        return "idle", None, pane, "shells_gone"
-    return status, since, pane, evidence
+        return "idle", None, pane, "shells_gone", ()
+    return status, since, pane, evidence, jobs
 
 
 class Collector:
@@ -296,7 +310,7 @@ class Collector:
         sessions = []
         panes = {}
         for candidate in live:
-            status, since, pane, evidence = reduce_events(
+            status, since, pane, evidence, jobs = replay(
                 events.get(candidate.sid), candidate.since,
                 live=None if candidate.sid in uncertain else candidate)
             if status == "ended":
@@ -304,6 +318,6 @@ class Collector:
             if pane and pane not in panes:
                 panes[pane] = location(pane)
             sessions.append(Session(candidate.sid, candidate.name, status, since, panes.get(pane),
-                                    cwd=candidate.cwd, evidence=evidence))
+                                    cwd=candidate.cwd, evidence=evidence, jobs=jobs))
         sessions.sort(key=session_order)
         return Snapshot(iso(now), tuple(sessions))
